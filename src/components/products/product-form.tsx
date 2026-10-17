@@ -10,6 +10,8 @@ import { z } from "zod";
 
 import { useToast } from "@/components/providers/toast-provider";
 import { Button, Card, CardContent, CardHeader, CardTitle, Field, FieldDescription, FieldError, FieldLabel, Input, NativeSelect, Textarea, buttonStyles } from "@/components/ui";
+import { apiClient, rupeesToPaise } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { products } from "@/lib/mock-data";
 import type { Product } from "@/types";
 
@@ -33,6 +35,7 @@ type ProductFormValues = z.infer<typeof productSchema>;
 export function ProductForm({ product }: { product?: Product }) {
   const router = useRouter();
   const { toast } = useToast();
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
   const [imageName, setImageName] = useState("");
   const { register, handleSubmit, control, formState: { errors, isSubmitting } } = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
@@ -43,9 +46,43 @@ export function ProductForm({ product }: { product?: Product }) {
   const duplicate = useMemo(() => products.find((candidate) => candidate.id !== product?.id && (candidate.sku.toLowerCase() === sku.trim().toLowerCase() || Boolean(barcode) && candidate.barcode === barcode.trim())), [barcode, product?.id, sku]);
 
   const submit = handleSubmit(async (values) => {
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 550));
-    toast({ title: product ? "Product updated" : "Product added", description: `${values.name} is ready in the catalogue and inventory.`, variant: "success" });
-    router.push(product ? `/products/${product.id}` : "/products");
+    try {
+      if (activeBusinessId) {
+        if (product) {
+          await apiClient.products.update(activeBusinessId, product.id, {
+            name: values.name,
+            barcode: values.barcode || undefined,
+            category: values.category,
+            description: values.description,
+            unit: values.unit,
+            salePriceMinor: rupeesToPaise(values.sellingPrice),
+            costPriceMinor: rupeesToPaise(values.purchasePrice),
+            reorderLevel: values.lowStockThreshold,
+          });
+        } else {
+          await apiClient.products.create(activeBusinessId, {
+            name: values.name,
+            sku: values.sku,
+            barcode: values.barcode || undefined,
+            category: values.category,
+            description: values.description,
+            unit: values.unit,
+            salePriceMinor: rupeesToPaise(values.sellingPrice),
+            costPriceMinor: rupeesToPaise(values.purchasePrice),
+            reorderLevel: values.lowStockThreshold,
+            initialStock: values.openingStock,
+          });
+        }
+      }
+      toast({ title: product ? "Product updated" : "Product added", description: `${values.name} is ready in the catalogue and inventory.`, variant: "success" });
+      router.push(product ? `/products/${product.id}` : "/products");
+    } catch (err: unknown) {
+      toast({
+        title: "Action failed",
+        description: err instanceof Error ? err.message : "Could not save product details.",
+        variant: "error",
+      });
+    }
   });
 
   const errorId = (name: keyof ProductFormValues) => errors[name] ? `${name}-error` : undefined;

@@ -1,11 +1,14 @@
 "use client";
 
 import { ArrowDownAZ } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { DataExplorer, type DataColumn, type DataRow } from "@/components/shared";
 import { NativeSelect } from "@/components/ui";
+import { apiClient, toFrontendCustomer } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { customers } from "@/lib/mock-data";
+import type { Customer } from "@/types";
 
 const columns: DataColumn[] = [
   { key: "customer", label: "Customer", priority: "primary" },
@@ -25,7 +28,7 @@ const filters = [
   { label: "Inactive", value: "inactive", key: "segment" },
 ];
 
-function customerSegment(customer: (typeof customers)[number]) {
+function customerSegment(customer: Customer) {
   if (customer.status === "inactive") return "inactive";
   if (customer.outstandingBalance > 0) return "outstanding";
   if (customer.lastTransactionAt && customer.lastTransactionAt >= "2026-07-24") return "recently_active";
@@ -34,9 +37,32 @@ function customerSegment(customer: (typeof customers)[number]) {
 
 export function CustomerExplorer() {
   const [sort, setSort] = useState("recent");
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const [apiCustomers, setApiCustomers] = useState<Customer[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (activeBusinessId) {
+      apiClient.customers
+        .list(activeBusinessId, { limit: 100 })
+        .then((res) => {
+          if (!cancelled && res.customers && res.customers.length > 0) {
+            setApiCustomers(res.customers.map((c) => toFrontendCustomer(c)));
+          }
+        })
+        .catch(() => {
+          // Gracefully retain current state on error
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBusinessId]);
+
+  const activeCustomerList = apiCustomers && apiCustomers.length > 0 ? apiCustomers : customers;
 
   const rows = useMemo<DataRow[]>(() => {
-    const sorted = [...customers].sort((left, right) => {
+    const sorted = [...activeCustomerList].sort((left, right) => {
       if (sort === "name") return left.fullName.localeCompare(right.fullName);
       if (sort === "outstanding") return right.outstandingBalance - left.outstandingBalance;
       if (sort === "purchases") return right.totalPurchases - left.totalPurchases;
@@ -54,7 +80,7 @@ export function CustomerExplorer() {
       status: customer.status === "active" ? "Active" : "Inactive",
       segment: customerSegment(customer),
     }));
-  }, [sort]);
+  }, [activeCustomerList, sort]);
 
   return (
     <section aria-labelledby="customer-directory-title" className="space-y-3">

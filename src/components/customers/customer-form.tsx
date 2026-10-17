@@ -23,6 +23,8 @@ import {
   Textarea,
   buttonStyles,
 } from "@/components/ui";
+import { apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { customers } from "@/lib/mock-data";
 import { formatIndianPhone } from "@/lib/utils";
 import type { Customer } from "@/types";
@@ -42,6 +44,7 @@ type CustomerFormValues = z.infer<typeof customerSchema>;
 export function CustomerForm({ customer }: { customer?: Customer }) {
   const router = useRouter();
   const { toast } = useToast();
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
   const isEditing = Boolean(customer);
   const {
     register,
@@ -69,13 +72,44 @@ export function CustomerForm({ customer }: { customer?: Customer }) {
   }, [customer?.id, mobile]);
 
   const submit = handleSubmit(async (values) => {
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 550));
-    toast({
-      title: isEditing ? "Customer updated" : "Customer added",
-      description: `${values.fullName} is ready to use in invoices and orders.`,
-      variant: "success",
-    });
-    router.push(customer ? `/customers/${customer.id}` : "/customers");
+    try {
+      if (activeBusinessId) {
+        const fullAddress = values.city ? `${values.address}, ${values.city}` : values.address;
+        if (isEditing && customer) {
+          await apiClient.customers.update(activeBusinessId, customer.id, {
+            name: values.fullName,
+            fullName: values.fullName,
+            phone: values.mobile,
+            mobile: values.mobile,
+            email: values.email || undefined,
+            address: fullAddress,
+            notes: values.notes || undefined,
+          });
+        } else {
+          await apiClient.customers.create(activeBusinessId, {
+            name: values.fullName,
+            fullName: values.fullName,
+            phone: values.mobile,
+            mobile: values.mobile,
+            email: values.email || undefined,
+            address: fullAddress,
+            notes: values.notes || undefined,
+          });
+        }
+      }
+      toast({
+        title: isEditing ? "Customer updated" : "Customer added",
+        description: `${values.fullName} is ready to use in invoices and orders.`,
+        variant: "success",
+      });
+      router.push(customer ? `/customers/${customer.id}` : "/customers");
+    } catch (err: unknown) {
+      toast({
+        title: "Action failed",
+        description: err instanceof Error ? err.message : "Could not save customer details.",
+        variant: "error",
+      });
+    }
   });
 
   const inputDescription = (name: keyof CustomerFormValues) => errors[name] ? `${name}-error` : undefined;

@@ -2,11 +2,14 @@
 
 import { Barcode, Grid2X2, List, Package, Search, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useToast } from "@/components/providers/toast-provider";
 import { Button, CurrencyDisplay, EmptyState, NativeSelect, StockStatusBadge, buttonStyles } from "@/components/ui";
+import { apiClient, toFrontendProduct } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { products } from "@/lib/mock-data";
+import type { Product } from "@/types";
 
 type ViewMode = "grid" | "table";
 
@@ -16,16 +19,39 @@ function ProductVisual({ category }: { category: string }) {
 
 export function ProductCatalogue() {
   const { toast } = useToast();
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const [apiProducts, setApiProducts] = useState<Product[] | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [stock, setStock] = useState("all");
   const [sort, setSort] = useState("name");
   const [view, setView] = useState<ViewMode>("grid");
-  const categories = [...new Set(products.map((product) => product.category))].sort();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (activeBusinessId) {
+      apiClient.products
+        .list(activeBusinessId, { limit: 100 })
+        .then((res) => {
+          if (!cancelled && res.products && res.products.length > 0) {
+            setApiProducts(res.products.map((p) => toFrontendProduct(p)));
+          }
+        })
+        .catch(() => {
+          // Gracefully retain current state on error
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBusinessId]);
+
+  const activeProducts = apiProducts && apiProducts.length > 0 ? apiProducts : products;
+  const categories = [...new Set(activeProducts.map((product) => product.category))].sort();
 
   const visibleProducts = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return [...products]
+    return [...activeProducts]
       .filter((product) => !normalized || [product.name, product.sku, product.barcode ?? ""].some((value) => value.toLowerCase().includes(normalized)))
       .filter((product) => category === "all" || product.category === category)
       .filter((product) => stock === "all" || product.stockStatus === stock)
@@ -35,7 +61,7 @@ export function ProductCatalogue() {
         if (sort === "stock") return left.currentStock - right.currentStock;
         return left.name.localeCompare(right.name);
       });
-  }, [category, query, sort, stock]);
+  }, [activeProducts, category, query, sort, stock]);
 
   const reset = () => { setQuery(""); setCategory("all"); setStock("all"); setSort("name"); };
 

@@ -24,6 +24,8 @@ import {
   NativeSelect,
   Textarea,
 } from "@/components/ui";
+import { apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { products } from "@/lib/mock-data";
 
 const adjustmentSchema = z.object({
@@ -62,6 +64,7 @@ export function StockAdjustmentDialog({
   const [open, setOpen] = useState(false);
   const formId = useId();
   const { toast } = useToast();
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
   const defaultProductId = productId ?? products[0]?.id ?? "";
   const {
     register,
@@ -122,21 +125,36 @@ export function StockAdjustmentDialog({
       return;
     }
 
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 450));
-    onAdjusted?.({
-      productId: product.id,
-      previousQuantity: product.currentStock,
-      changedQuantity,
-      newQuantity,
-      reason: values.reason,
-      notes: values.notes || undefined,
-    });
-    toast({
-      title: "Stock adjustment recorded",
-      description: `${product.name} would move from ${product.currentStock} to ${newQuantity} ${product.unit}${newQuantity === 1 ? "" : "s"}.`,
-      variant: "success",
-    });
-    closeAndReset();
+    try {
+      if (activeBusinessId) {
+        await apiClient.inventory.adjust(activeBusinessId, {
+          productId: product.id,
+          quantity: changedQuantity,
+          movementType: "adjustment",
+          notes: values.notes ? `${values.reason}: ${values.notes}` : values.reason,
+        });
+      }
+      onAdjusted?.({
+        productId: product.id,
+        previousQuantity: product.currentStock,
+        changedQuantity,
+        newQuantity,
+        reason: values.reason,
+        notes: values.notes || undefined,
+      });
+      toast({
+        title: "Stock adjustment recorded",
+        description: `${product.name} moved from ${product.currentStock} to ${newQuantity} ${product.unit}${newQuantity === 1 ? "" : "s"}.`,
+        variant: "success",
+      });
+      closeAndReset();
+    } catch (err: unknown) {
+      toast({
+        title: "Adjustment failed",
+        description: err instanceof Error ? err.message : "Could not record stock adjustment.",
+        variant: "error",
+      });
+    }
   });
 
   return (

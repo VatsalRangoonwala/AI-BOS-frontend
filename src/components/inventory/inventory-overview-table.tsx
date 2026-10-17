@@ -1,4 +1,9 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { DataExplorer, type DataColumn } from "@/components/shared";
+import { apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 import { products } from "@/lib/mock-data";
 
 const columns: DataColumn[] = [
@@ -12,16 +17,58 @@ const columns: DataColumn[] = [
 ];
 
 export function InventoryOverviewTable() {
-  const rows = products.map((product) => ({
-    id: product.id,
-    product: product.name,
-    sku: product.sku,
-    category: product.category,
-    currentStock: product.currentStock,
-    threshold: product.lowStockThreshold,
-    stockValue: product.currentStock * product.purchasePrice,
-    stockStatus: product.stockStatus,
-  }));
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const [apiInventory, setApiInventory] = useState<Array<{
+    id: string;
+    product: string;
+    sku: string;
+    category: string;
+    currentStock: number;
+    threshold: number;
+    stockValue: number;
+    stockStatus: string;
+  }> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (activeBusinessId) {
+      apiClient.inventory
+        .list(activeBusinessId, { limit: 100 })
+        .then((res) => {
+          if (!cancelled && res.inventory && res.inventory.length > 0) {
+            setApiInventory(
+              res.inventory.map((item) => ({
+                id: item.productId,
+                product: item.productName,
+                sku: item.sku,
+                category: "General",
+                currentStock: item.onHand,
+                threshold: item.reorderLevel,
+                stockValue: 0,
+                stockStatus: item.onHand <= 0 ? "out_of_stock" : item.isLowStock ? "low_stock" : "in_stock",
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeBusinessId]);
+
+  const rows = apiInventory && apiInventory.length > 0
+    ? apiInventory
+    : products.map((product) => ({
+        id: product.id,
+        product: product.name,
+        sku: product.sku,
+        category: product.category,
+        currentStock: product.currentStock,
+        threshold: product.lowStockThreshold,
+        stockValue: product.currentStock * product.purchasePrice,
+        stockStatus: product.stockStatus,
+      }));
 
   return (
     <DataExplorer

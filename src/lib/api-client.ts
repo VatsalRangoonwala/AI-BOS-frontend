@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Customer, Product, StockStatus, UnitType } from "@/types";
 
 const API_PROXY_PREFIX = "/api/backend";
 const ACTIVE_BUSINESS_KEY = "aibos_active_business_id";
@@ -86,11 +87,108 @@ const memberSchema = z.object({
 const messageSchema = z.object({ message: z.string().optional() });
 const emptyResponseSchema = z.unknown();
 
+export const backendCustomerSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  name: z.string().min(1),
+  phone: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
+  address: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  archivedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const customerListResponseSchema = z.object({
+  customers: z.array(backendCustomerSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const customerLedgerSummarySchema = z.object({
+  customerId: z.string().min(1),
+  totalBilledMinor: z.number(),
+  totalPaidMinor: z.number(),
+  outstandingMinor: z.number(),
+  currency: z.string(),
+});
+
+export const backendProductSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  name: z.string().min(1),
+  sku: z.string().min(1),
+  barcode: z.string().nullable().optional(),
+  category: z.string().default("General"),
+  description: z.string().nullable().optional(),
+  unit: z.string().default("unit"),
+  salePriceMinor: z.number(),
+  costPriceMinor: z.number(),
+  currency: z.string().default("INR"),
+  taxRateBasisPoints: z.number().default(0),
+  reorderLevel: z.number().default(0),
+  onHand: z.number().default(0),
+  reserved: z.number().default(0),
+  archivedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const productListResponseSchema = z.object({
+  products: z.array(backendProductSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const backendProductInventoryItemSchema = z.object({
+  productId: z.string().min(1),
+  productName: z.string().min(1),
+  sku: z.string().min(1),
+  unit: z.string(),
+  onHand: z.number(),
+  reserved: z.number(),
+  available: z.number(),
+  reorderLevel: z.number(),
+  isLowStock: z.boolean(),
+});
+
+export const inventoryListResponseSchema = z.object({
+  inventory: z.array(backendProductInventoryItemSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const stockMovementSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  productId: z.string().min(1),
+  quantity: z.number(),
+  movementType: z.string(),
+  sourceType: z.string(),
+  sourceId: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  createdBy: z.string().nullable().optional(),
+  idempotencyKey: z.string().nullable().optional(),
+  occurredAt: z.string(),
+  createdAt: z.string(),
+});
+
+export const stockMovementsListResponseSchema = z.object({
+  movements: z.array(stockMovementSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
 export type BackendUser = z.infer<typeof backendUserSchema>;
 export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
 export type BusinessData = z.infer<typeof businessSchema>;
 export type MemberDetail = z.infer<typeof memberSchema>;
+export type BackendCustomer = z.infer<typeof backendCustomerSchema>;
+export type CustomerListResponse = z.infer<typeof customerListResponseSchema>;
+export type CustomerLedgerSummary = z.infer<typeof customerLedgerSummarySchema>;
+export type BackendProduct = z.infer<typeof backendProductSchema>;
+export type ProductListResponse = z.infer<typeof productListResponseSchema>;
+export type BackendInventoryItem = z.infer<typeof backendProductInventoryItemSchema>;
+export type InventoryListResponse = z.infer<typeof inventoryListResponseSchema>;
+export type BackendStockMovement = z.infer<typeof stockMovementSchema>;
 
 /** Authentication results deliberately never contain browser-readable tokens. */
 export interface AuthResponseData {
@@ -116,6 +214,125 @@ export interface UpdateBusinessInput {
   address?: string;
   timezone?: string;
   invoicePrefix?: string;
+}
+
+export interface CreateCustomerInput {
+  name?: string;
+  fullName?: string;
+  phone?: string;
+  mobile?: string;
+  email?: string;
+  address?: string;
+  notes?: string;
+}
+
+export interface UpdateCustomerInput {
+  name?: string;
+  fullName?: string;
+  phone?: string;
+  mobile?: string;
+  email?: string;
+  address?: string;
+  notes?: string;
+}
+
+export interface CreateProductInput {
+  name: string;
+  sku: string;
+  barcode?: string;
+  category?: string;
+  description?: string;
+  unit?: string;
+  salePriceMinor: number;
+  costPriceMinor: number;
+  currency?: string;
+  taxRateBasisPoints?: number;
+  reorderLevel?: number;
+  initialStock?: number;
+}
+
+export interface UpdateProductInput {
+  name?: string;
+  barcode?: string;
+  category?: string;
+  description?: string;
+  unit?: string;
+  salePriceMinor?: number;
+  costPriceMinor?: number;
+  taxRateBasisPoints?: number;
+  reorderLevel?: number;
+}
+
+export interface StockAdjustmentInput {
+  productId: string;
+  quantity: number;
+  movementType: "initial" | "adjustment" | "received" | "sale" | "returned" | "damaged" | "transfer";
+  notes?: string;
+  idempotencyKey?: string;
+}
+
+export function paiseToRupees(paise: number): number {
+  return paise / 100;
+}
+
+export function rupeesToPaise(rupees: number): number {
+  return Math.round(rupees * 100);
+}
+
+export function toFrontendCustomer(backend: BackendCustomer, ledger?: CustomerLedgerSummary): Customer {
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    fullName: backend.name,
+    mobile: backend.phone ?? "",
+    email: backend.email ?? undefined,
+    address: backend.address
+      ? {
+          line1: backend.address,
+          city: "",
+          state: "",
+          pinCode: "",
+          country: "India",
+        }
+      : undefined,
+    city: "",
+    notes: backend.notes ?? undefined,
+    openingBalance: 0,
+    totalPurchases: ledger ? paiseToRupees(ledger.totalBilledMinor) : 0,
+    totalPaid: ledger ? paiseToRupees(ledger.totalPaidMinor) : 0,
+    outstandingBalance: ledger ? paiseToRupees(ledger.outstandingMinor) : 0,
+    status: backend.archivedAt ? "inactive" : "active",
+    createdAt: backend.createdAt,
+    lastTransactionAt: backend.updatedAt,
+  };
+}
+
+export function toFrontendProduct(backend: BackendProduct): Product {
+  const available = backend.onHand - backend.reserved;
+  let stockStatus: StockStatus = "in_stock";
+  if (backend.onHand <= 0) {
+    stockStatus = "out_of_stock";
+  } else if (available <= backend.reorderLevel) {
+    stockStatus = "low_stock";
+  }
+
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    name: backend.name,
+    sku: backend.sku,
+    barcode: backend.barcode ?? undefined,
+    category: backend.category || "General",
+    description: backend.description ?? "",
+    purchasePrice: paiseToRupees(backend.costPriceMinor),
+    sellingPrice: paiseToRupees(backend.salePriceMinor),
+    currentStock: backend.onHand,
+    lowStockThreshold: backend.reorderLevel,
+    stockStatus,
+    unit: (backend.unit as UnitType) || "piece",
+    createdAt: backend.createdAt,
+    updatedAt: backend.updatedAt,
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -335,6 +552,163 @@ export const apiClient = {
         `/api/v1/businesses/${encodeURIComponent(businessId)}/members/${encodeURIComponent(memberId)}`,
         { method: "DELETE" },
         messageSchema
+      ),
+  },
+
+  customers: {
+    list: (
+      businessId: string,
+      query?: { q?: string; limit?: number; cursor?: string }
+    ): Promise<CustomerListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers${qs ? `?${qs}` : ""}`,
+        {},
+        customerListResponseSchema
+      );
+    },
+    get: (businessId: string, customerId: string): Promise<BackendCustomer> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}`,
+        {},
+        backendCustomerSchema
+      ),
+    create: (businessId: string, data: CreateCustomerInput): Promise<BackendCustomer> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: data.fullName || data.name,
+            phone: data.mobile || data.phone,
+            email: data.email || undefined,
+            address: data.address || undefined,
+            notes: data.notes || undefined,
+          }),
+        },
+        backendCustomerSchema
+      ),
+    update: (businessId: string, customerId: string, data: UpdateCustomerInput): Promise<BackendCustomer> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: data.fullName || data.name,
+            phone: data.mobile || data.phone,
+            email: data.email,
+            address: data.address,
+            notes: data.notes,
+          }),
+        },
+        backendCustomerSchema
+      ),
+    archive: (businessId: string, customerId: string): Promise<{ message?: string }> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}`,
+        { method: "DELETE" },
+        messageSchema
+      ),
+    getLedger: (businessId: string, customerId: string): Promise<CustomerLedgerSummary> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/ledger`,
+        {},
+        customerLedgerSummarySchema
+      ),
+  },
+
+  products: {
+    list: (
+      businessId: string,
+      query?: { q?: string; limit?: number; cursor?: string }
+    ): Promise<ProductListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/products${qs ? `?${qs}` : ""}`,
+        {},
+        productListResponseSchema
+      );
+    },
+    get: (businessId: string, productId: string): Promise<BackendProduct> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/products/${encodeURIComponent(productId)}`,
+        {},
+        backendProductSchema
+      ),
+    create: (businessId: string, data: CreateProductInput): Promise<BackendProduct> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/products`,
+        {
+          method: "POST",
+          body: JSON.stringify(data),
+        },
+        backendProductSchema
+      ),
+    update: (businessId: string, productId: string, data: UpdateProductInput): Promise<BackendProduct> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/products/${encodeURIComponent(productId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(data),
+        },
+        backendProductSchema
+      ),
+    archive: (businessId: string, productId: string): Promise<{ message?: string }> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/products/${encodeURIComponent(productId)}`,
+        { method: "DELETE" },
+        messageSchema
+      ),
+    getMovements: (
+      businessId: string,
+      productId: string,
+      query?: { limit?: number; cursor?: string }
+    ): Promise<{ movements: BackendStockMovement[]; nextCursor?: string | null }> => {
+      const search = new URLSearchParams();
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/products/${encodeURIComponent(productId)}/movements${qs ? `?${qs}` : ""}`,
+        {},
+        stockMovementsListResponseSchema
+      );
+    },
+  },
+
+  inventory: {
+    list: (
+      businessId: string,
+      query?: { q?: string; lowStockOnly?: boolean; limit?: number; cursor?: string }
+    ): Promise<InventoryListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.lowStockOnly) search.set("lowStockOnly", "true");
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/inventory${qs ? `?${qs}` : ""}`,
+        {},
+        inventoryListResponseSchema
+      );
+    },
+    adjust: (businessId: string, data: StockAdjustmentInput): Promise<BackendStockMovement> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/inventory/adjustments`,
+        {
+          method: "POST",
+          body: JSON.stringify(data),
+        },
+        stockMovementSchema
       ),
   },
 };
