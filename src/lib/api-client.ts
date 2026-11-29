@@ -1,5 +1,14 @@
 import { z } from "zod";
-import type { Customer, Product, StockStatus, UnitType } from "@/types";
+import type {
+  CurrencyCode,
+  Customer,
+  Order,
+  OrderStatus,
+  PaymentStatus,
+  Product,
+  StockStatus,
+  UnitType,
+} from "@/types";
 
 const API_PROXY_PREFIX = "/api/backend";
 const ACTIVE_BUSINESS_KEY = "aibos_active_business_id";
@@ -176,6 +185,66 @@ export const stockMovementsListResponseSchema = z.object({
   nextCursor: z.string().nullable().optional(),
 });
 
+export const orderStatusSchema = z.enum([
+  "draft",
+  "pending",
+  "confirmed",
+  "processing",
+  "completed",
+  "cancelled",
+]);
+
+export const paymentStatusSchema = z.enum([
+  "unpaid",
+  "partially_paid",
+  "paid",
+  "overdue",
+  "refunded",
+  "failed",
+]);
+
+export const backendOrderItemSchema = z.object({
+  id: z.string().min(1),
+  productId: z.string().min(1),
+  productName: z.string(),
+  sku: z.string(),
+  unit: z.string().default("unit"),
+  quantity: z.number().int(),
+  unitPriceMinor: z.number(),
+  discountMinor: z.number().default(0),
+  lineTotalMinor: z.number(),
+});
+
+export const backendOrderSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  customerId: z.string().min(1),
+  customerName: z.string().nullable().optional(),
+  orderNumber: z.string().min(1),
+  invoiceId: z.string().nullable().optional(),
+  status: orderStatusSchema,
+  paymentStatus: paymentStatusSchema,
+  subtotalMinor: z.number(),
+  discountMinor: z.number(),
+  totalMinor: z.number(),
+  currency: z.string().default("INR"),
+  notes: z.string().nullable().optional(),
+  source: z.string().default("web"),
+  orderDate: z.string(),
+  confirmedAt: z.string().nullable().optional(),
+  completedAt: z.string().nullable().optional(),
+  cancelledAt: z.string().nullable().optional(),
+  version: z.number().int().default(1),
+  items: z.array(backendOrderItemSchema).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const orderListResponseSchema = z.object({
+  orders: z.array(backendOrderSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
 export type BackendUser = z.infer<typeof backendUserSchema>;
 export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
@@ -189,6 +258,9 @@ export type ProductListResponse = z.infer<typeof productListResponseSchema>;
 export type BackendInventoryItem = z.infer<typeof backendProductInventoryItemSchema>;
 export type InventoryListResponse = z.infer<typeof inventoryListResponseSchema>;
 export type BackendStockMovement = z.infer<typeof stockMovementSchema>;
+export type BackendOrderItem = z.infer<typeof backendOrderItemSchema>;
+export type BackendOrder = z.infer<typeof backendOrderSchema>;
+export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
 
 /** Authentication results deliberately never contain browser-readable tokens. */
 export interface AuthResponseData {
@@ -271,6 +343,37 @@ export interface StockAdjustmentInput {
   idempotencyKey?: string;
 }
 
+export interface OrderLineInput {
+  productId: string;
+  quantity: number;
+  discountMinor?: number;
+}
+
+export interface CreateOrderInput {
+  customerId: string;
+  orderNumber?: string;
+  orderDate?: string;
+  status?: "draft" | "pending";
+  discountMinor?: number;
+  notes?: string;
+  source?: "web" | "api" | "ai_assistant" | "pos";
+  items: OrderLineInput[];
+}
+
+export interface UpdateOrderInput {
+  customerId?: string;
+  orderDate?: string;
+  status?: "draft" | "pending";
+  discountMinor?: number;
+  notes?: string | null;
+  items?: OrderLineInput[];
+}
+
+export interface OrderMutationOptions {
+  idempotencyKey?: string;
+  version?: number;
+}
+
 export function paiseToRupees(paise: number): number {
   return paise / 100;
 }
@@ -308,7 +411,7 @@ export function toFrontendCustomer(backend: BackendCustomer, ledger?: CustomerLe
 }
 
 export function toFrontendProduct(backend: BackendProduct): Product {
-  const available = backend.onHand - backend.reserved;
+  const available = Math.max(0, backend.onHand - backend.reserved);
   let stockStatus: StockStatus = "in_stock";
   if (backend.onHand <= 0) {
     stockStatus = "out_of_stock";
@@ -327,9 +430,48 @@ export function toFrontendProduct(backend: BackendProduct): Product {
     purchasePrice: paiseToRupees(backend.costPriceMinor),
     sellingPrice: paiseToRupees(backend.salePriceMinor),
     currentStock: backend.onHand,
+    onHand: backend.onHand,
+    reserved: backend.reserved,
+    availableStock: available,
     lowStockThreshold: backend.reorderLevel,
     stockStatus,
     unit: (backend.unit as UnitType) || "piece",
+    createdAt: backend.createdAt,
+    updatedAt: backend.updatedAt,
+  };
+}
+
+export function toFrontendOrder(backend: BackendOrder): Order {
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    orderNumber: backend.orderNumber,
+    customerId: backend.customerId,
+    customerName: backend.customerName ?? undefined,
+    invoiceId: backend.invoiceId ?? undefined,
+    items: backend.items.map((item) => ({
+      id: item.id,
+      productId: item.productId,
+      productName: item.productName,
+      sku: item.sku,
+      unit: item.unit,
+      quantity: item.quantity,
+      unitPrice: paiseToRupees(item.unitPriceMinor),
+      discount: paiseToRupees(item.discountMinor),
+      lineTotal: paiseToRupees(item.lineTotalMinor),
+    })),
+    subtotal: paiseToRupees(backend.subtotalMinor),
+    discount: paiseToRupees(backend.discountMinor),
+    total: paiseToRupees(backend.totalMinor),
+    currency: (backend.currency as CurrencyCode) || "INR",
+    notes: backend.notes ?? undefined,
+    paymentStatus: backend.paymentStatus as PaymentStatus,
+    status: backend.status as OrderStatus,
+    orderDate: backend.orderDate,
+    confirmedAt: backend.confirmedAt ?? null,
+    completedAt: backend.completedAt ?? null,
+    cancelledAt: backend.cancelledAt ?? null,
+    version: backend.version,
     createdAt: backend.createdAt,
     updatedAt: backend.updatedAt,
   };
@@ -458,6 +600,20 @@ export function setStoredActiveBusinessId(businessId: string) {
 export function clearStoredActiveBusinessId() {
   if (typeof window === "undefined") return;
   window.sessionStorage.removeItem(ACTIVE_BUSINESS_KEY);
+}
+
+function buildOrderMutationHeaders(options?: OrderMutationOptions): HeadersInit | undefined {
+  if (!options?.idempotencyKey && options?.version === undefined) {
+    return undefined;
+  }
+  const headers: Record<string, string> = {};
+  if (options.idempotencyKey) {
+    headers["Idempotency-Key"] = options.idempotencyKey;
+  }
+  if (options.version !== undefined) {
+    headers["If-Match"] = String(options.version);
+  }
+  return headers;
 }
 
 export const apiClient = {
@@ -709,6 +865,125 @@ export const apiClient = {
           body: JSON.stringify(data),
         },
         stockMovementSchema
+      ),
+  },
+
+  orders: {
+    list: (
+      businessId: string,
+      query?: {
+        q?: string;
+        status?: OrderStatus;
+        customerId?: string;
+        from?: string;
+        to?: string;
+        limit?: number;
+        cursor?: string;
+      }
+    ): Promise<OrderListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.status) search.set("status", query.status);
+      if (query?.customerId) search.set("customerId", query.customerId);
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders${qs ? `?${qs}` : ""}`,
+        {},
+        orderListResponseSchema
+      );
+    },
+    get: (businessId: string, orderId: string): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders/${encodeURIComponent(orderId)}`,
+        {},
+        backendOrderSchema
+      ),
+    create: (
+      businessId: string,
+      data: CreateOrderInput,
+      options?: OrderMutationOptions
+    ): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendOrderSchema
+      ),
+    update: (
+      businessId: string,
+      orderId: string,
+      data: UpdateOrderInput,
+      options?: OrderMutationOptions
+    ): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders/${encodeURIComponent(orderId)}`,
+        {
+          method: "PATCH",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendOrderSchema
+      ),
+    confirm: (
+      businessId: string,
+      orderId: string,
+      options?: OrderMutationOptions
+    ): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders/${encodeURIComponent(orderId)}/confirm`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+        },
+        backendOrderSchema
+      ),
+    process: (
+      businessId: string,
+      orderId: string,
+      options?: OrderMutationOptions
+    ): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders/${encodeURIComponent(orderId)}/process`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+        },
+        backendOrderSchema
+      ),
+    complete: (
+      businessId: string,
+      orderId: string,
+      options?: OrderMutationOptions
+    ): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders/${encodeURIComponent(orderId)}/complete`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+        },
+        backendOrderSchema
+      ),
+    cancel: (
+      businessId: string,
+      orderId: string,
+      data?: { reason?: string },
+      options?: OrderMutationOptions
+    ): Promise<BackendOrder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/orders/${encodeURIComponent(orderId)}/cancel`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: data ? JSON.stringify(data) : undefined,
+        },
+        backendOrderSchema
       ),
   },
 };

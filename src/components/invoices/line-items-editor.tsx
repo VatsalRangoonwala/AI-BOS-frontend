@@ -31,6 +31,8 @@ export type LineItemsEditorProps = {
   error?: string;
   heading?: string;
   stockAllowances?: Readonly<Record<string, number>>;
+  allowPriceEdit?: boolean;
+  allowOutOfStockSelection?: boolean;
 };
 
 export function LineItemsEditor({
@@ -40,11 +42,15 @@ export function LineItemsEditor({
   error,
   heading = "Products",
   stockAllowances = {},
+  allowPriceEdit = true,
+  allowOutOfStockSelection = false,
 }: LineItemsEditorProps) {
   const selectedProductIds = items.map((item) => item.productId).filter(Boolean);
-  const nextProduct = products.find(
-    (product) => !selectedProductIds.includes(product.id) && product.currentStock > 0,
-  );
+  const nextProduct = products.find((product) => {
+    if (selectedProductIds.includes(product.id)) return false;
+    if (allowOutOfStockSelection) return true;
+    return (product.availableStock ?? product.currentStock) > 0;
+  });
 
   const updateItem = (id: string, patch: Partial<EditableLineItem>) => {
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
@@ -76,7 +82,9 @@ export function LineItemsEditor({
             {heading}
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Prices can be adjusted for this transaction. Stock shown is currently available.
+            {allowPriceEdit
+              ? "Prices can be adjusted for this transaction. Stock shown is currently available."
+              : "Unit prices are synced from your product catalog. Available stock excludes reserved quantities."}
           </p>
         </div>
         <Button
@@ -104,7 +112,7 @@ export function LineItemsEditor({
         {items.map((item, index) => {
           const product = products.find((candidate) => candidate.id === item.productId);
           const availableStock = product
-            ? product.currentStock + (stockAllowances[product.id] ?? 0)
+            ? (product.availableStock ?? product.currentStock) + (stockAllowances[product.id] ?? 0)
             : 0;
           const exceedsStock = Boolean(product && item.quantity > availableStock);
 
@@ -135,13 +143,14 @@ export function LineItemsEditor({
                 {product ? (
                   <p
                     className={`mt-1.5 text-xs ${
-                      exceedsStock || product.currentStock === 0
+                      exceedsStock || availableStock === 0
                         ? "font-medium text-destructive"
                         : "text-muted-foreground"
                     }`}
                   >
-                    {availableStock} {product.unit}s available for this document
-                    {exceedsStock ? " · Reduce quantity" : ""}
+                    {availableStock} {product.unit}s available
+                    {product.reserved ? ` (${product.reserved} reserved)` : ""}
+                    {exceedsStock ? " · Exceeds available stock" : ""}
                   </p>
                 ) : null}
               </div>
@@ -168,12 +177,15 @@ export function LineItemsEditor({
                   Unit price
                 </label>
                 <Input
+                  className={!allowPriceEdit ? "bg-muted/50 text-muted-foreground" : undefined}
                   id={`price-${item.id}`}
                   inputMode="decimal"
                   min={0}
-                  onChange={(event) =>
-                    updateItem(item.id, { unitPrice: Number(event.target.value) || 0 })
-                  }
+                  onChange={(event) => {
+                    if (!allowPriceEdit) return;
+                    updateItem(item.id, { unitPrice: Number(event.target.value) || 0 });
+                  }}
+                  readOnly={!allowPriceEdit}
                   step="0.01"
                   type="number"
                   value={item.unitPrice}

@@ -44,13 +44,17 @@ export function ProductSelector({
         name={name}
         onBlur={onBlur}
         onValueChange={onValueChange}
-        options={products.map((product) => ({
-          value: product.id,
-          label: product.name,
-          description: `₹${product.sellingPrice.toLocaleString("en-IN")} · ${product.currentStock} in stock · ${product.sku}`,
-          keywords: `${product.sku} ${product.barcode ?? ""} ${product.category}`,
-          disabled: excludeIds.includes(product.id) && value !== product.id,
-        }))}
+        options={products.map((product) => {
+          const available = product.availableStock ?? product.currentStock;
+          const reservedNote = product.reserved ? ` (${product.reserved} reserved)` : "";
+          return {
+            value: product.id,
+            label: product.name,
+            description: `₹${product.sellingPrice.toLocaleString("en-IN")} · ${available} available${reservedNote} · ${product.sku}`,
+            keywords: `${product.sku} ${product.barcode ?? ""} ${product.category}`,
+            disabled: excludeIds.includes(product.id) && value !== product.id,
+          };
+        })}
         placeholder="Select a product"
         searchPlaceholder="Search product, SKU or barcode…"
         value={value}

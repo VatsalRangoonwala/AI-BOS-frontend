@@ -249,6 +249,9 @@ export interface Product {
   purchasePrice: number;
   sellingPrice: number;
   currentStock: number;
+  onHand?: number;
+  reserved?: number;
+  availableStock?: number;
   lowStockThreshold: number;
   stockStatus: StockStatus;
   unit: UnitType;
@@ -315,6 +318,7 @@ export interface OrderItem {
   productId: string;
   productName: string;
   sku: string;
+  unit?: string;
   quantity: number;
   unitPrice: number;
   discount: number;
@@ -326,15 +330,21 @@ export interface Order {
   businessId: string;
   orderNumber: string;
   customerId: string;
+  customerName?: string;
   invoiceId?: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;
   total: number;
+  currency?: CurrencyCode;
   notes?: string;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
   orderDate: ISODateString;
+  confirmedAt?: ISODateString | null;
+  completedAt?: ISODateString | null;
+  cancelledAt?: ISODateString | null;
+  version?: number;
   createdAt: ISODateString;
   updatedAt: ISODateString;
 }

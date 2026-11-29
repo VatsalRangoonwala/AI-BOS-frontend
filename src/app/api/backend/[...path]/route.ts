@@ -207,6 +207,8 @@ function headersForBackend(
   const contentType = request.headers.get("content-type");
   const accept = request.headers.get("accept");
   const businessId = request.headers.get("x-business-id");
+  const idempotencyKey = request.headers.get("idempotency-key");
+  const ifMatch = request.headers.get("if-match");
 
   headers.set("Accept", accept?.includes("application/json") ? accept : "application/json");
   headers.set("X-Request-ID", requestId);
@@ -215,6 +217,12 @@ function headersForBackend(
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (businessId && /^[a-zA-Z0-9_-]{1,128}$/.test(businessId)) {
     headers.set("X-Business-ID", businessId);
+  }
+  if (idempotencyKey && /^[\x21-\x7E]{1,128}$/.test(idempotencyKey.trim())) {
+    headers.set("Idempotency-Key", idempotencyKey.trim());
+  }
+  if (ifMatch && /^(?:W\/)?"?[A-Za-z0-9._*-]{1,64}"?$/.test(ifMatch.trim())) {
+    headers.set("If-Match", ifMatch.trim());
   }
 
   return headers;
