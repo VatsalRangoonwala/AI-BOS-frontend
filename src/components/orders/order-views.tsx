@@ -10,6 +10,7 @@ import {
   ApiError,
   apiClient,
   toFrontendCustomer,
+  toFrontendInvoice,
   toFrontendOrder,
   toFrontendProduct,
 } from "@/lib/api-client";
@@ -137,6 +138,23 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
     },
   });
 
+  const invoiceQuery = useQuery({
+    queryKey: ["invoice", activeBusinessId, order?.invoiceId],
+    enabled: Boolean(activeBusinessId && order?.invoiceId),
+    queryFn: async () => {
+      if (!activeBusinessId || !order?.invoiceId) return null;
+      try {
+        const backendInvoice = await apiClient.invoices.get(activeBusinessId, order.invoiceId);
+        return toFrontendInvoice(backendInvoice);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+  });
+
   if (!isInitialized || (activeBusinessId && orderQuery.isPending)) {
     return (
       <SkeletonGroup className="space-y-6" label="Loading order details">
@@ -198,7 +216,11 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
           title={order.orderNumber}
         />
       </div>
-      <OrderDetail customer={customerQuery.data} order={order} />
+      <OrderDetail
+        customer={customerQuery.data}
+        invoice={invoiceQuery.data ?? undefined}
+        order={order}
+      />
     </div>
   );
 }

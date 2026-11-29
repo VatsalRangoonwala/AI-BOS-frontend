@@ -19,6 +19,8 @@ type TokenPair = { accessToken: string; refreshToken?: string; expiresIn?: numbe
 
 type BackendResponse = {
   body: unknown;
+  rawBody?: ArrayBuffer;
+  contentType?: string;
   headers: Headers;
   status: number;
 };
@@ -261,8 +263,20 @@ async function fetchBackend(
       signal: controller.signal,
     });
 
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.toLowerCase().startsWith("application/pdf")) {
+      return {
+        body: null,
+        rawBody: await response.arrayBuffer(),
+        contentType,
+        headers: response.headers,
+        status: response.status,
+      };
+    }
+
     return {
       body: parseJson(await response.text()),
+      contentType,
       headers: response.headers,
       status: response.status,
     };
@@ -345,10 +359,32 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Next
   }
 
   if (backendResponse.status < 200 || backendResponse.status >= 300) {
-    const response = publicError(backendResponse.status, requestId, backendResponse.body);
+    const errorBody =
+      backendResponse.rawBody && backendResponse.body === null
+        ? parseJson(new TextDecoder().decode(backendResponse.rawBody))
+        : backendResponse.body;
+    const response = publicError(backendResponse.status, requestId, errorBody);
     if (backendResponse.status === 401 || routePath === "api/v1/auth/logout") {
       clearSessionCookies(response);
     }
+    return response;
+  }
+
+  if (backendResponse.rawBody !== undefined) {
+    const resHeaders = new Headers();
+    resHeaders.set("Content-Type", backendResponse.contentType || "application/pdf");
+    const disposition = backendResponse.headers.get("content-disposition");
+    if (disposition) {
+      resHeaders.set("Content-Disposition", disposition);
+    }
+    resHeaders.set("X-Content-Type-Options", "nosniff");
+    resHeaders.set("Cache-Control", "private, no-store");
+    resHeaders.set("X-Request-ID", backendResponse.headers.get("x-request-id") ?? requestId);
+    const response = new NextResponse(backendResponse.rawBody, {
+      status: backendResponse.status,
+      headers: resHeaders,
+    });
+    if (refreshedTokens) setSessionCookies(response, refreshedTokens);
     return response;
   }
 

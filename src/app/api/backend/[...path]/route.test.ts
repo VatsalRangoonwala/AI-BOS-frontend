@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 describe("BFF proxy route header forwarding", () => {
   const originalApiUrl = process.env.NEXT_PUBLIC_API_URL;
@@ -73,5 +73,43 @@ describe("BFF proxy route header forwarding", () => {
 
     expect(response.status).toBe(403);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("streams application/pdf binary responses without JSON corruption", async () => {
+    const pdfPayload = new TextEncoder().encode("%PDF-1.4\n1 0 obj\n%%EOF\n");
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(pdfPayload, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": 'attachment; filename="INV-1001.pdf"',
+          "X-Request-Id": "req-pdf-1",
+        },
+      })
+    );
+
+    const request = new NextRequest(
+      "http://localhost:3000/api/backend/api/v1/businesses/biz-1/invoices/inv-1/pdf",
+      {
+        method: "GET",
+        headers: {
+          "x-business-id": "biz-1",
+          cookie: "aibos_access_token=jwt-token-xyz",
+        },
+      }
+    );
+
+    const response = await GET(request, {
+      params: Promise.resolve({
+        path: ["api", "v1", "businesses", "biz-1", "invoices", "inv-1", "pdf"],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/pdf");
+    expect(response.headers.get("Content-Disposition")).toBe('attachment; filename="INV-1001.pdf"');
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const received = new Uint8Array(await response.arrayBuffer());
+    expect(new TextDecoder().decode(received)).toContain("%PDF-1.4");
   });
 });

@@ -1,7 +1,11 @@
 import { z } from "zod";
 import type {
+  Business,
   CurrencyCode,
   Customer,
+  Invoice,
+  InvoiceDeliveryStatus,
+  InvoiceStatus,
   Order,
   OrderStatus,
   PaymentStatus,
@@ -245,6 +249,82 @@ export const orderListResponseSchema = z.object({
   nextCursor: z.string().nullable().optional(),
 });
 
+export const invoiceStatusSchema = z.enum([
+  "draft",
+  "sent",
+  "partially_paid",
+  "paid",
+  "overdue",
+  "cancelled",
+]);
+
+export const invoiceDeliveryStatusSchema = z.enum([
+  "not_sent",
+  "sent",
+  "delivered",
+  "viewed",
+  "failed",
+]);
+
+export const invoiceShareChannelSchema = z.enum(["link", "email", "whatsapp"]);
+
+export const backendInvoiceItemSchema = z.object({
+  id: z.string().min(1),
+  productId: z.string().min(1),
+  productName: z.string().min(1),
+  sku: z.string(),
+  unit: z.string().default("unit"),
+  quantity: z.number().int(),
+  unitPriceMinor: z.number(),
+  discountMinor: z.number().default(0),
+  taxRateBasisPoints: z.number().int().default(0),
+  taxAmountMinor: z.number().default(0),
+  lineTotalMinor: z.number(),
+});
+
+export const backendInvoiceSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  customerId: z.string().min(1),
+  customerName: z.string().nullable().optional(),
+  orderId: z.string().nullable().optional(),
+  invoiceNumber: z.string().min(1),
+  billingAddress: z.string().nullable().optional(),
+  status: invoiceStatusSchema,
+  deliveryStatus: invoiceDeliveryStatusSchema,
+  invoiceDate: z.string(),
+  dueDate: z.string(),
+  issuedAt: z.string().nullable().optional(),
+  voidedAt: z.string().nullable().optional(),
+  reference: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  subtotalMinor: z.number(),
+  discountMinor: z.number(),
+  taxRateBasisPoints: z.number().int().default(0),
+  taxAmountMinor: z.number(),
+  totalMinor: z.number(),
+  amountPaidMinor: z.number().default(0),
+  balanceDueMinor: z.number(),
+  currency: z.string().default("INR"),
+  pdfFileId: z.string().nullable().optional(),
+  version: z.number().int().default(1),
+  items: z.array(backendInvoiceItemSchema).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const invoiceListResponseSchema = z.object({
+  invoices: z.array(backendInvoiceSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const invoiceShareResultSchema = z.object({
+  invoiceId: z.string().min(1),
+  channel: invoiceShareChannelSchema,
+  deliveryStatus: invoiceDeliveryStatusSchema,
+  shareUrl: z.string().min(1),
+});
+
 export type BackendUser = z.infer<typeof backendUserSchema>;
 export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
@@ -261,6 +341,11 @@ export type BackendStockMovement = z.infer<typeof stockMovementSchema>;
 export type BackendOrderItem = z.infer<typeof backendOrderItemSchema>;
 export type BackendOrder = z.infer<typeof backendOrderSchema>;
 export type OrderListResponse = z.infer<typeof orderListResponseSchema>;
+export type BackendInvoiceItem = z.infer<typeof backendInvoiceItemSchema>;
+export type BackendInvoice = z.infer<typeof backendInvoiceSchema>;
+export type InvoiceListResponse = z.infer<typeof invoiceListResponseSchema>;
+export type InvoiceShareChannel = z.infer<typeof invoiceShareChannelSchema>;
+export type InvoiceShareResult = z.infer<typeof invoiceShareResultSchema>;
 
 /** Authentication results deliberately never contain browser-readable tokens. */
 export interface AuthResponseData {
@@ -374,12 +459,51 @@ export interface OrderMutationOptions {
   version?: number;
 }
 
+export interface InvoiceLineInput {
+  productId: string;
+  quantity: number;
+  discountMinor?: number;
+}
+
+export interface CreateInvoiceInput {
+  customerId: string;
+  orderId?: string;
+  invoiceDate?: string;
+  dueDate?: string;
+  reference?: string;
+  notes?: string;
+  discountMinor?: number;
+  taxRateBasisPoints?: number;
+  items?: InvoiceLineInput[];
+}
+
+export interface UpdateInvoiceInput {
+  customerId?: string;
+  invoiceDate?: string;
+  dueDate?: string;
+  reference?: string | null;
+  notes?: string | null;
+  discountMinor?: number;
+  taxRateBasisPoints?: number;
+  items?: InvoiceLineInput[];
+}
+
+export type InvoiceMutationOptions = OrderMutationOptions;
+
 export function paiseToRupees(paise: number): number {
   return paise / 100;
 }
 
 export function rupeesToPaise(rupees: number): number {
   return Math.round(rupees * 100);
+}
+
+export function basisPointsToPercent(bps: number): number {
+  return bps / 100;
+}
+
+export function percentToBasisPoints(percent: number): number {
+  return Math.round(percent * 100);
 }
 
 export function toFrontendCustomer(backend: BackendCustomer, ledger?: CustomerLedgerSummary): Customer {
@@ -472,6 +596,87 @@ export function toFrontendOrder(backend: BackendOrder): Order {
     completedAt: backend.completedAt ?? null,
     cancelledAt: backend.cancelledAt ?? null,
     version: backend.version,
+    createdAt: backend.createdAt,
+    updatedAt: backend.updatedAt,
+  };
+}
+
+export function toFrontendInvoice(backend: BackendInvoice): Invoice {
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    invoiceNumber: backend.invoiceNumber,
+    customerId: backend.customerId,
+    customerName: backend.customerName ?? undefined,
+    orderId: backend.orderId ?? undefined,
+    billingAddress: backend.billingAddress
+      ? {
+          line1: backend.billingAddress,
+          city: "",
+          state: "",
+          pinCode: "",
+          country: "India",
+        }
+      : undefined,
+    invoiceDate: backend.invoiceDate,
+    dueDate: backend.dueDate,
+    issuedAt: backend.issuedAt ?? null,
+    voidedAt: backend.voidedAt ?? null,
+    reference: backend.reference ?? undefined,
+    notes: backend.notes ?? undefined,
+    items: backend.items.map((item) => ({
+      id: item.id,
+      productId: item.productId,
+      productName: item.productName,
+      sku: item.sku,
+      unit: item.unit,
+      quantity: item.quantity,
+      unitPrice: paiseToRupees(item.unitPriceMinor),
+      discount: paiseToRupees(item.discountMinor),
+      taxRate: basisPointsToPercent(item.taxRateBasisPoints),
+      taxAmount: paiseToRupees(item.taxAmountMinor),
+      lineTotal: paiseToRupees(item.lineTotalMinor),
+    })),
+    subtotal: paiseToRupees(backend.subtotalMinor),
+    discount: paiseToRupees(backend.discountMinor),
+    taxRate: basisPointsToPercent(backend.taxRateBasisPoints),
+    taxAmount: paiseToRupees(backend.taxAmountMinor),
+    total: paiseToRupees(backend.totalMinor),
+    amountPaid: paiseToRupees(backend.amountPaidMinor),
+    balanceDue: paiseToRupees(backend.balanceDueMinor),
+    currency: (backend.currency as CurrencyCode) || "INR",
+    status: backend.status as InvoiceStatus,
+    deliveryStatus: backend.deliveryStatus as InvoiceDeliveryStatus,
+    version: backend.version,
+    createdAt: backend.createdAt,
+    updatedAt: backend.updatedAt,
+  };
+}
+
+export function toFrontendBusiness(backend: BusinessData, ownerId = ""): Business {
+  return {
+    id: backend.id,
+    ownerId,
+    name: backend.legalName || backend.name,
+    type: "other_retail",
+    email: "",
+    mobile: backend.phone ?? "",
+    address: {
+      line1: backend.address ?? "",
+      city: "",
+      state: "",
+      pinCode: "",
+      country: "India",
+    },
+    preferences: {
+      defaultCurrency: (backend.currency as CurrencyCode) || "INR",
+      invoicePrefix: backend.invoicePrefix || "INV-",
+      financialYear: "2026-27",
+      lowStockThreshold: 5,
+      paymentRemindersEnabled: false,
+      stockAlertsEnabled: true,
+      defaultPaymentTermsDays: 7,
+    },
     createdAt: backend.createdAt,
     updatedAt: backend.updatedAt,
   };
@@ -985,5 +1190,158 @@ export const apiClient = {
         },
         backendOrderSchema
       ),
+  },
+
+  invoices: {
+    list: (
+      businessId: string,
+      query?: {
+        q?: string;
+        status?: InvoiceStatus;
+        customerId?: string;
+        orderId?: string;
+        from?: string;
+        to?: string;
+        limit?: number;
+        cursor?: string;
+      }
+    ): Promise<InvoiceListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.status) search.set("status", query.status);
+      if (query?.customerId) search.set("customerId", query.customerId);
+      if (query?.orderId) search.set("orderId", query.orderId);
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices${qs ? `?${qs}` : ""}`,
+        {},
+        invoiceListResponseSchema
+      );
+    },
+    get: (businessId: string, invoiceId: string): Promise<BackendInvoice> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices/${encodeURIComponent(invoiceId)}`,
+        {},
+        backendInvoiceSchema
+      ),
+    create: (
+      businessId: string,
+      data: CreateInvoiceInput,
+      options?: InvoiceMutationOptions
+    ): Promise<BackendInvoice> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendInvoiceSchema
+      ),
+    update: (
+      businessId: string,
+      invoiceId: string,
+      data: UpdateInvoiceInput,
+      options?: InvoiceMutationOptions
+    ): Promise<BackendInvoice> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices/${encodeURIComponent(invoiceId)}`,
+        {
+          method: "PATCH",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendInvoiceSchema
+      ),
+    issue: (
+      businessId: string,
+      invoiceId: string,
+      options?: InvoiceMutationOptions
+    ): Promise<BackendInvoice> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices/${encodeURIComponent(invoiceId)}/issue`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+        },
+        backendInvoiceSchema
+      ),
+    void: (
+      businessId: string,
+      invoiceId: string,
+      data?: { reason?: string },
+      options?: InvoiceMutationOptions
+    ): Promise<BackendInvoice> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices/${encodeURIComponent(invoiceId)}/void`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: data ? JSON.stringify(data) : undefined,
+        },
+        backendInvoiceSchema
+      ),
+    share: (
+      businessId: string,
+      invoiceId: string,
+      channel: InvoiceShareChannel = "link"
+    ): Promise<InvoiceShareResult> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/invoices/${encodeURIComponent(invoiceId)}/share`,
+        {
+          method: "POST",
+          body: JSON.stringify({ channel }),
+        },
+        invoiceShareResultSchema
+      ),
+    downloadPdf: async (
+      businessId: string,
+      invoiceId: string,
+      fallbackFilename?: string
+    ): Promise<{ blob: Blob; filename: string }> => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), CLIENT_REQUEST_TIMEOUT_MS);
+      const headers = new Headers();
+      headers.set("Accept", "application/pdf");
+      headers.set("X-Request-ID", requestId());
+      const activeBusinessId = getStoredActiveBusinessId() || businessId;
+      if (activeBusinessId) {
+        headers.set("X-Business-ID", activeBusinessId);
+      }
+
+      try {
+        const response = await fetch(
+          `${API_PROXY_PREFIX}/api/v1/businesses/${encodeURIComponent(businessId)}/invoices/${encodeURIComponent(invoiceId)}/pdf`,
+          {
+            method: "GET",
+            headers,
+            credentials: "same-origin",
+            signal: controller.signal,
+          }
+        );
+
+        if (!response.ok) {
+          const errorJson = readJson(await response.text());
+          throw new ApiError(response.status, normaliseErrorPayload(errorJson, response.status));
+        }
+
+        const disposition = response.headers.get("Content-Disposition") ?? "";
+        const match = /filename="?([^";\r\n]+)"?/i.exec(disposition);
+        const filename = match?.[1]?.trim() || fallbackFilename || `invoice-${invoiceId}.pdf`;
+        return {
+          blob: await response.blob(),
+          filename,
+        };
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(0, normaliseErrorPayload(null, 0));
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    },
   },
 };

@@ -280,6 +280,7 @@ export interface InvoiceItem {
   productId: string;
   productName: string;
   sku: string;
+  unit?: string;
   quantity: number;
   unitPrice: number;
   discount: number;
@@ -293,10 +294,13 @@ export interface Invoice {
   businessId: string;
   invoiceNumber: string;
   customerId: string;
+  customerName?: string;
   orderId?: string;
   billingAddress?: PostalAddress;
   invoiceDate: ISODateString;
   dueDate: ISODateString;
+  issuedAt?: ISODateString | null;
+  voidedAt?: ISODateString | null;
   reference?: string;
   notes?: string;
   items: InvoiceItem[];
@@ -307,8 +311,10 @@ export interface Invoice {
   total: number;
   amountPaid: number;
   balanceDue: number;
+  currency?: CurrencyCode;
   status: InvoiceStatus;
   deliveryStatus: InvoiceDeliveryStatus;
+  version?: number;
   createdAt: ISODateString;
   updatedAt: ISODateString;
 }
