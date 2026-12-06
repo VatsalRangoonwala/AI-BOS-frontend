@@ -44,14 +44,38 @@ export function OutstandingPaymentsList({ rows }: { rows: OutstandingPaymentRow[
           <tbody>
             {rows.map((row) => (
               <tr className="border-b border-border last:border-0" key={row.invoiceId}>
-                <td className="px-4 py-4"><p className="font-semibold">{row.customerName}</p><p className="mt-1 text-xs text-muted-foreground">{row.mobile}</p></td>
+                <td className="px-4 py-4">
+                  <Link
+                    className="font-semibold text-primary hover:underline"
+                    href={`/customers/${row.customerId}`}
+                  >
+                    {row.customerName}
+                  </Link>
+                  <p className="mt-1 text-xs text-muted-foreground">{row.mobile}</p>
+                </td>
                 <td className="px-4 py-4"><Link className="font-semibold text-primary hover:underline" href={`/invoices/${row.invoiceId}`}>{row.invoiceNumber}</Link></td>
                 <td className="px-4 py-4 text-right"><CurrencyDisplay amount={row.originalAmount} /></td>
                 <td className="px-4 py-4 text-right text-success"><CurrencyDisplay amount={row.paidAmount} /></td>
                 <td className="px-4 py-4 text-right font-bold"><CurrencyDisplay amount={row.balance} /></td>
                 <td className="px-4 py-4"><p>{formatDate(row.dueDate)}</p><p className={`mt-1 text-xs ${row.daysOverdue > 0 ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{row.daysOverdue > 0 ? `${row.daysOverdue} days overdue` : "Upcoming"}</p></td>
                 <td className="px-4 py-4"><InvoiceStatusBadge status={row.status} /></td>
-                <td className="px-4 py-4"><div className="flex justify-end gap-2"><ReminderAction amount={row.balance} customerName={row.customerName} invoiceNumber={row.invoiceNumber} /><Link className={buttonStyles({ size: "sm" })} href={`/payments/record?invoiceId=${row.invoiceId}&customerId=${row.customerId}`}>Record payment</Link></div></td>
+                <td className="px-4 py-4">
+                  <div className="flex justify-end gap-2">
+                    <ReminderAction
+                      amount={row.balance}
+                      customerId={row.customerId}
+                      customerName={row.customerName}
+                      invoiceId={row.invoiceId}
+                      invoiceNumber={row.invoiceNumber}
+                    />
+                    <Link
+                      className={buttonStyles({ size: "sm" })}
+                      href={`/payments/record?invoiceId=${row.invoiceId}&customerId=${row.customerId}`}
+                    >
+                      Record payment
+                    </Link>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -73,8 +97,19 @@ export function OutstandingPaymentsList({ rows }: { rows: OutstandingPaymentRow[
               <div><dt className="text-xs text-muted-foreground">Status</dt><dd className="mt-1"><InvoiceStatusBadge status={row.status} /></dd></div>
             </dl>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <ReminderAction amount={row.balance} customerName={row.customerName} invoiceNumber={row.invoiceNumber} />
-              <Link className={buttonStyles({ size: "sm", block: true })} href={`/payments/record?invoiceId=${row.invoiceId}&customerId=${row.customerId}`}>Record payment</Link>
+              <ReminderAction
+                amount={row.balance}
+                customerId={row.customerId}
+                customerName={row.customerName}
+                invoiceId={row.invoiceId}
+                invoiceNumber={row.invoiceNumber}
+              />
+              <Link
+                className={buttonStyles({ size: "sm", block: true })}
+                href={`/payments/record?invoiceId=${row.invoiceId}&customerId=${row.customerId}`}
+              >
+                Record payment
+              </Link>
             </div>
           </article>
         ))}

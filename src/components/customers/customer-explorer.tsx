@@ -1,13 +1,27 @@
 "use client";
 
-import { ArrowDownAZ } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { ArrowDownAZ, CircleAlert, RefreshCw, UserCheck, Users, WalletCards } from "lucide-react";
+import { useMemo, useState } from "react";
 
-import { DataExplorer, type DataColumn, type DataRow } from "@/components/shared";
-import { NativeSelect } from "@/components/ui";
+import { formatPaymentApiErrorDescription } from "@/components/payments/payment-utils";
+import {
+  DataExplorer,
+  StatCard,
+  type DataColumn,
+  type DataRow,
+} from "@/components/shared";
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  NativeSelect,
+  Skeleton,
+  SkeletonGroup,
+} from "@/components/ui";
 import { apiClient, toFrontendCustomer } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
-import { customers } from "@/lib/mock-data";
+import { formatINR } from "@/lib/utils";
 import type { Customer } from "@/types";
 
 const columns: DataColumn[] = [
@@ -28,41 +42,47 @@ const filters = [
   { label: "Inactive", value: "inactive", key: "segment" },
 ];
 
-function customerSegment(customer: Customer) {
+function customerSegment(customer: Customer, recentCutoffIso: string) {
   if (customer.status === "inactive") return "inactive";
   if (customer.outstandingBalance > 0) return "outstanding";
-  if (customer.lastTransactionAt && customer.lastTransactionAt >= "2026-07-24") return "recently_active";
+  if (customer.lastTransactionAt && customer.lastTransactionAt >= recentCutoffIso) {
+    return "recently_active";
+  }
   return "fully_paid";
 }
 
 export function CustomerExplorer() {
   const [sort, setSort] = useState("recent");
+  const [referenceNowMs] = useState(() => Date.now());
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
-  const [apiCustomers, setApiCustomers] = useState<Customer[] | null>(null);
+  const isInitialized = useAuthStore((s) => s.isInitialized);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (activeBusinessId) {
-      apiClient.customers
-        .list(activeBusinessId, { limit: 100 })
-        .then((res) => {
-          if (!cancelled && res.customers && res.customers.length > 0) {
-            setApiCustomers(res.customers.map((c) => toFrontendCustomer(c)));
-          }
-        })
-        .catch(() => {
-          // Gracefully retain current state on error
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeBusinessId]);
+  const customersQuery = useInfiniteQuery({
+    queryKey: ["customers", activeBusinessId],
+    enabled: Boolean(activeBusinessId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      if (!activeBusinessId) throw new Error("No active business selected");
+      return apiClient.customers.list(activeBusinessId, {
+        limit: 100,
+        cursor: pageParam,
+      });
+    },
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  });
 
-  const activeCustomerList = apiCustomers && apiCustomers.length > 0 ? apiCustomers : customers;
+  const customerList = useMemo(() => {
+    if (!customersQuery.data) return [];
+    return customersQuery.data.pages.flatMap((page) =>
+      page.customers.map((customer) => toFrontendCustomer(customer))
+    );
+  }, [customersQuery.data]);
 
   const rows = useMemo<DataRow[]>(() => {
-    const sorted = [...activeCustomerList].sort((left, right) => {
+    const recentCutoffIso = new Date(referenceNowMs - 30 * 86_400_000).toISOString();
+    const sorted = [...customerList].sort((left, right) => {
       if (sort === "name") return left.fullName.localeCompare(right.fullName);
       if (sort === "outstanding") return right.outstandingBalance - left.outstandingBalance;
       if (sort === "purchases") return right.totalPurchases - left.totalPurchases;
@@ -78,39 +98,153 @@ export function CustomerExplorer() {
       outstanding: customer.outstandingBalance,
       lastTransaction: customer.lastTransactionAt ?? "—",
       status: customer.status === "active" ? "Active" : "Inactive",
-      segment: customerSegment(customer),
+      segment: customerSegment(customer, recentCutoffIso),
     }));
-  }, [activeCustomerList, sort]);
+  }, [customerList, referenceNowMs, sort]);
+
+  const summary = useMemo(() => {
+    const receivables = customerList.reduce((sum, c) => sum + c.outstandingBalance, 0);
+    const outstandingCount = customerList.filter((c) => c.outstandingBalance > 0).length;
+    const activeCount = customerList.filter((c) => c.status === "active").length;
+    return {
+      total: customerList.length,
+      receivables,
+      outstandingCount,
+      activeCount,
+    };
+  }, [customerList]);
+
+  if (!isInitialized || (activeBusinessId && customersQuery.isPending && !customersQuery.data)) {
+    return (
+      <SkeletonGroup className="space-y-6" label="Loading customers">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton className="h-24" key={index} />
+          ))}
+        </div>
+        <Skeleton className="h-80" />
+      </SkeletonGroup>
+    );
+  }
+
+  if (!activeBusinessId) {
+    return (
+      <EmptyState
+        action={{ label: "Go to dashboard", href: "/" }}
+        description="Select a business workspace before managing customers."
+        title="No active business selected"
+      />
+    );
+  }
+
+  if (customersQuery.error) {
+    return (
+      <ErrorState
+        action={
+          <Button
+            leadingIcon={RefreshCw}
+            onClick={() => void customersQuery.refetch()}
+            variant="outline"
+          >
+            Try again
+          </Button>
+        }
+        description={formatPaymentApiErrorDescription(
+          customersQuery.error,
+          "Could not load customers right now."
+        )}
+        title="Unable to load customers"
+      />
+    );
+  }
 
   return (
-    <section aria-labelledby="customer-directory-title" className="space-y-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 id="customer-directory-title" className="text-lg font-semibold tracking-tight">Customer directory</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Search balances and open a complete customer record.</p>
+    <div className="space-y-6">
+      <section aria-label="Customer summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          icon={Users}
+          label="Total customers"
+          tone="primary"
+          value={String(summary.total)}
+        />
+        <StatCard
+          icon={WalletCards}
+          label="Total receivables"
+          tone="warning"
+          value={formatINR(summary.receivables)}
+        />
+        <StatCard
+          comparison="customers to follow up"
+          icon={CircleAlert}
+          label="Outstanding balances"
+          tone="danger"
+          value={String(summary.outstandingCount)}
+        />
+        <StatCard
+          comparison="active accounts"
+          icon={UserCheck}
+          label="Active customers"
+          tone="success"
+          value={String(summary.activeCount)}
+        />
+      </section>
+
+      <section aria-labelledby="customer-directory-title" className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight" id="customer-directory-title">
+              Customer directory
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Search balances and open a complete customer record and live ledger.
+            </p>
+          </div>
+          <label className="relative min-w-52">
+            <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+              Sort customers
+            </span>
+            <ArrowDownAZ
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-3.5 left-3 z-10 size-4 text-muted-foreground"
+            />
+            <NativeSelect
+              className="pl-9"
+              onChange={(event) => setSort(event.target.value)}
+              value={sort}
+            >
+              <option value="recent">Most recent</option>
+              <option value="name">Name A–Z</option>
+              <option value="outstanding">Highest outstanding</option>
+              <option value="purchases">Highest purchases</option>
+            </NativeSelect>
+          </label>
         </div>
-        <label className="relative min-w-52">
-          <span className="mb-1.5 block text-xs font-medium text-muted-foreground">Sort customers</span>
-          <ArrowDownAZ className="pointer-events-none absolute bottom-3.5 left-3 z-10 size-4 text-muted-foreground" aria-hidden="true" />
-          <NativeSelect value={sort} onChange={(event) => setSort(event.target.value)} className="pl-9">
-            <option value="recent">Most recent</option>
-            <option value="name">Name A–Z</option>
-            <option value="outstanding">Highest outstanding</option>
-            <option value="purchases">Highest purchases</option>
-          </NativeSelect>
-        </label>
-      </div>
-      <DataExplorer
-        rows={rows}
-        columns={columns}
-        searchKeys={["customer", "mobile"]}
-        searchPlaceholder="Search by name or mobile number…"
-        filters={filters}
-        viewBasePath="/customers"
-        emptyTitle="Add your first customer"
-        emptyDescription="Customer profiles keep invoices, payments and follow-ups connected."
-        emptyAction={{ label: "Add first customer", href: "/customers/new" }}
-      />
-    </section>
+
+        <DataExplorer
+          columns={columns}
+          emptyAction={{ label: "Add first customer", href: "/customers/new" }}
+          emptyDescription="Customer profiles keep invoices, payments and follow-ups connected."
+          emptyTitle="Add your first customer"
+          filters={filters}
+          rows={rows}
+          searchKeys={["customer", "mobile"]}
+          searchPlaceholder="Search by name or mobile number…"
+          viewBasePath="/customers"
+        />
+
+        {customersQuery.hasNextPage ? (
+          <div className="flex justify-center pt-2">
+            <Button
+              disabled={customersQuery.isFetchingNextPage}
+              isLoading={customersQuery.isFetchingNextPage}
+              onClick={() => void customersQuery.fetchNextPage()}
+              variant="outline"
+            >
+              Load more customers
+            </Button>
+          </div>
+        ) : null}
+      </section>
+    </div>
   );
 }

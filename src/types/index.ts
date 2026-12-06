@@ -355,18 +355,35 @@ export interface Order {
   updatedAt: ISODateString;
 }
 
+export interface PaymentAllocation {
+  id: string;
+  paymentId: string;
+  invoiceId: string;
+  invoiceNumber?: string;
+  amount: number;
+  createdAt: ISODateString;
+}
+
 export interface Payment {
   id: string;
   businessId: string;
   customerId: string;
-  invoiceId: string;
+  customerName?: string;
+  paymentNumber?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
   amount: number;
+  allocatedAmount?: number;
+  unallocatedAmount?: number;
   paymentDate: ISODateString;
   method: PaymentMethod;
   status: PaymentTransactionStatus;
   referenceNumber?: string;
   notes?: string;
   recordedBy: string;
+  recordedById?: string;
+  version?: number;
+  allocations?: PaymentAllocation[];
   createdAt: ISODateString;
 }
 
@@ -374,7 +391,11 @@ export interface PaymentReminder {
   id: string;
   businessId: string;
   customerId: string;
+  customerName?: string;
+  customerMobile?: string;
+  customerEmail?: string;
   invoiceId: string;
+  invoiceNumber?: string;
   outstandingAmount: number;
   dueDate: ISODateString;
   channel: ReminderChannel;
@@ -383,6 +404,7 @@ export interface PaymentReminder {
   scheduledFor: ISODateString | null;
   message: string;
   createdAt: ISODateString;
+  updatedAt?: ISODateString;
 }
 
 export interface Notification {

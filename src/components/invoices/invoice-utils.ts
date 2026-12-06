@@ -46,9 +46,13 @@ export async function invalidateInvoiceQueries(
 ): Promise<void> {
   const tasks: Promise<void>[] = [
     queryClient.invalidateQueries({ queryKey: ["invoices", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["payments", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["payment-reminders", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["products", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["inventory", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["customers", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["customer", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["customer-ledger", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["orders", businessId] }),
   ];
   if (invoiceId) {

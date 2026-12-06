@@ -239,6 +239,21 @@ export function OrderDetail({
                   {order.notes}
                 </div>
               ) : null}
+              {invoice &&
+              invoice.status !== "draft" &&
+              invoice.status !== "cancelled" &&
+              invoice.balanceDue > 0 ? (
+                <Link
+                  className={buttonStyles({
+                    size: "sm",
+                    block: true,
+                    className: "mt-4",
+                  })}
+                  href={`/payments/record?invoiceId=${invoice.id}&customerId=${order.customerId}`}
+                >
+                  Record payment (₹{invoice.balanceDue.toLocaleString("en-IN")} due)
+                </Link>
+              ) : null}
             </CardContent>
           </Card>
         </div>

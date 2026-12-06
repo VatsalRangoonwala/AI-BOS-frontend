@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, Send } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -14,24 +15,55 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
+  FieldError,
   FieldLabel,
   Input,
   NativeSelect,
+  Textarea,
   type ButtonSize,
   type ButtonVariant,
 } from "@/components/ui";
+import { apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
+import type { ReminderChannel } from "@/types";
+import {
+  createIdempotencyKey,
+  formatPaymentApiErrorDescription,
+  invalidatePaymentQueries,
+} from "./payment-utils";
+
+function formatLocalDateTimeInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
+function defaultScheduledForInput(): string {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(10, 0, 0, 0);
+  return formatLocalDateTimeInput(tomorrow);
+}
 
 export type ReminderActionProps = {
+  invoiceId: string;
+  customerId?: string;
   customerName: string;
   invoiceNumber: string;
   amount: number;
   mode?: "send" | "schedule";
-  defaultChannel?: "email" | "sms" | "whatsapp";
+  defaultChannel?: ReminderChannel;
   size?: ButtonSize;
   variant?: ButtonVariant;
+  onCreated?: () => void;
 };
 
 export function ReminderAction({
+  invoiceId,
+  customerId,
   customerName,
   invoiceNumber,
   amount,
@@ -39,56 +71,187 @@ export function ReminderAction({
   defaultChannel = "whatsapp",
   size = "sm",
   variant = "outline",
+  onCreated,
 }: ReminderActionProps) {
+  const queryClient = useQueryClient();
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
   const { toast } = useToast();
   const id = useId();
+
   const [open, setOpen] = useState(false);
-  const [channel, setChannel] = useState(defaultChannel);
-  const [scheduledFor, setScheduledFor] = useState("2026-08-03T10:00");
+  const [channel, setChannel] = useState<ReminderChannel>(defaultChannel);
+  const [scheduledFor, setScheduledFor] = useState(defaultScheduledForInput);
+  const [customMessage, setCustomMessage] = useState("");
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => createIdempotencyKey());
+
   const Icon = mode === "send" ? Send : CalendarClock;
+  const defaultPreview = `Hi ${customerName}, a friendly reminder that ₹${amount.toLocaleString("en-IN")} is due for ${invoiceNumber}. Please ignore if already paid.`;
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (submitting) return;
+    if (nextOpen) {
+      setIdempotencyKey(createIdempotencyKey());
+      setDateError(null);
+      if (mode === "schedule") {
+        const currentParsed = new Date(scheduledFor);
+        if (Number.isNaN(currentParsed.getTime()) || currentParsed.getTime() <= Date.now()) {
+          setScheduledFor(defaultScheduledForInput());
+        }
+      }
+    }
+    setOpen(nextOpen);
+  };
+
+  const handleSubmit = async () => {
+    if (!activeBusinessId) {
+      toast({
+        title: "No active business selected",
+        description: "Select a business before sending a reminder.",
+        variant: "error",
+      });
+      return;
+    }
+
+    let scheduledIso: string | undefined;
+    if (mode === "schedule") {
+      const parsed = new Date(scheduledFor);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        setDateError("Choose a date and time in the future.");
+        return;
+      }
+      scheduledIso = parsed.toISOString();
+    }
+
+    setDateError(null);
+    setSubmitting(true);
+    try {
+      await apiClient.paymentReminders.create(
+        activeBusinessId,
+        {
+          invoiceId,
+          channel,
+          scheduledFor: scheduledIso,
+          message: customMessage.trim() || undefined,
+        },
+        { idempotencyKey }
+      );
+
+      await invalidatePaymentQueries(queryClient, activeBusinessId, {
+        customerId,
+        invoiceId,
+      });
+
+      toast({
+        title: mode === "send" ? "Reminder queued" : "Reminder scheduled",
+        description:
+          mode === "send"
+            ? `${invoiceNumber} reminder was queued via ${channel}.`
+            : `${invoiceNumber} is scheduled for ${scheduledFor.replace("T", " ")} via ${channel}.`,
+        variant: "success",
+      });
+
+      setCustomMessage("");
+      setIdempotencyKey(createIdempotencyKey());
+      setOpen(false);
+      onCreated?.();
+    } catch (error) {
+      toast({
+        title: mode === "send" ? "Could not send reminder" : "Could not schedule reminder",
+        description: formatPaymentApiErrorDescription(
+          error,
+          "Please verify invoice status and try again."
+        ),
+        variant: "error",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <>
-      <Button leadingIcon={Icon} onClick={() => setOpen(true)} size={size} variant={variant}>
+      <Button
+        leadingIcon={Icon}
+        onClick={() => handleOpenChange(true)}
+        size={size}
+        variant={variant}
+      >
         {mode === "send" ? "Send reminder" : "Schedule"}
       </Button>
-      <Dialog onOpenChange={setOpen} open={open}>
+      <Dialog onOpenChange={handleOpenChange} open={open}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{mode === "send" ? "Send payment reminder now?" : "Schedule payment reminder"}</DialogTitle>
+            <DialogTitle>
+              {mode === "send" ? "Send payment reminder now?" : "Schedule payment reminder"}
+            </DialogTitle>
             <DialogDescription>
-              {customerName} has ₹{amount.toLocaleString("en-IN")} outstanding on {invoiceNumber}. Confirm before contacting them.
+              {customerName} has ₹{amount.toLocaleString("en-IN")} outstanding on {invoiceNumber}.
+              Confirm before queueing.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
               <FieldLabel htmlFor={`${id}-channel`}>Channel</FieldLabel>
-              <NativeSelect id={`${id}-channel`} onChange={(event) => setChannel(event.target.value as typeof channel)} value={channel}>
-                <option value="email">Email</option>
-                <option value="sms">SMS</option>
+              <NativeSelect
+                id={`${id}-channel`}
+                onChange={(event) => {
+                  setChannel(event.target.value as ReminderChannel);
+                  setIdempotencyKey(createIdempotencyKey());
+                }}
+                value={channel}
+              >
                 <option value="whatsapp">WhatsApp</option>
+                <option value="sms">SMS</option>
+                <option value="email">Email</option>
               </NativeSelect>
             </Field>
             {mode === "schedule" ? (
               <Field>
                 <FieldLabel htmlFor={`${id}-date`}>Send at</FieldLabel>
-                <Input id={`${id}-date`} min="2026-08-01T00:00" onChange={(event) => setScheduledFor(event.target.value)} type="datetime-local" value={scheduledFor} />
+                <Input
+                  id={`${id}-date`}
+                  invalid={Boolean(dateError)}
+                  min={formatLocalDateTimeInput(new Date())}
+                  onChange={(event) => {
+                    setScheduledFor(event.target.value);
+                    setDateError(null);
+                    setIdempotencyKey(createIdempotencyKey());
+                  }}
+                  type="datetime-local"
+                  value={scheduledFor}
+                />
+                {dateError ? <FieldError>{dateError}</FieldError> : null}
               </Field>
             ) : null}
           </div>
-          <div className="rounded-md bg-muted p-4 text-sm leading-6 text-muted-foreground">
-            Hi {customerName}, a friendly reminder that ₹{amount.toLocaleString("en-IN")} is due for {invoiceNumber}. Please ignore this if already paid.
-          </div>
+          <Field>
+            <FieldLabel htmlFor={`${id}-message`}>Message (optional)</FieldLabel>
+            <Textarea
+              id={`${id}-message`}
+              maxLength={1000}
+              onChange={(event) => {
+                setCustomMessage(event.target.value);
+                setIdempotencyKey(createIdempotencyKey());
+              }}
+              placeholder={defaultPreview}
+              rows={3}
+              value={customMessage}
+            />
+          </Field>
           <DialogFooter>
-            <DialogClose asChild><Button variant="outline">Go back</Button></DialogClose>
-            <Button leadingIcon={Icon} onClick={() => {
-              toast({
-                title: mode === "send" ? "Reminder queued" : "Reminder scheduled",
-                description: mode === "send" ? `${invoiceNumber} will be sent via ${channel}.` : `${invoiceNumber} is scheduled for ${scheduledFor.replace("T", " ")} via ${channel}.`,
-                variant: "success",
-              });
-              setOpen(false);
-            }}>
+            <DialogClose asChild>
+              <Button disabled={submitting} variant="outline">
+                Go back
+              </Button>
+            </DialogClose>
+            <Button
+              disabled={submitting}
+              isLoading={submitting}
+              leadingIcon={Icon}
+              onClick={() => void handleSubmit()}
+            >
               {mode === "send" ? "Confirm send" : "Confirm schedule"}
             </Button>
           </DialogFooter>

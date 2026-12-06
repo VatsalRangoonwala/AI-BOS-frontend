@@ -3,13 +3,21 @@ import type {
   Business,
   CurrencyCode,
   Customer,
+  CustomerLedgerEntry,
   Invoice,
   InvoiceDeliveryStatus,
   InvoiceStatus,
   Order,
   OrderStatus,
+  Payment,
+  PaymentAllocation,
+  PaymentMethod,
+  PaymentReminder,
   PaymentStatus,
+  PaymentTransactionStatus,
   Product,
+  ReminderChannel,
+  ReminderStatus,
   StockStatus,
   UnitType,
 } from "@/types";
@@ -109,6 +117,10 @@ export const backendCustomerSchema = z.object({
   address: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
   archivedAt: z.string().nullable().optional(),
+  totalBilledMinor: z.number().default(0),
+  totalPaidMinor: z.number().default(0),
+  outstandingMinor: z.number().default(0),
+  lastTransactionAt: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -118,12 +130,31 @@ export const customerListResponseSchema = z.object({
   nextCursor: z.string().nullable().optional(),
 });
 
+export const customerLedgerEntrySchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  customerId: z.string().min(1),
+  date: z.string(),
+  transactionType: z.enum(["opening_balance", "invoice", "payment", "credit_note"]),
+  description: z.string(),
+  referenceId: z.string().nullable().optional(),
+  referenceNumber: z.string().nullable().optional(),
+  debitMinor: z.number(),
+  creditMinor: z.number(),
+  runningBalanceMinor: z.number(),
+});
+
 export const customerLedgerSummarySchema = z.object({
   customerId: z.string().min(1),
   totalBilledMinor: z.number(),
   totalPaidMinor: z.number(),
+  allocatedMinor: z.number().default(0),
+  unallocatedCreditMinor: z.number().default(0),
   outstandingMinor: z.number(),
+  overdueMinor: z.number().default(0),
   currency: z.string(),
+  lastTransactionAt: z.string().nullable().optional(),
+  entries: z.array(customerLedgerEntrySchema).default([]),
 });
 
 export const backendProductSchema = z.object({
@@ -325,6 +356,88 @@ export const invoiceShareResultSchema = z.object({
   shareUrl: z.string().min(1),
 });
 
+export const paymentMethodSchema = z.enum(["cash", "upi", "card", "bank_transfer", "other"]);
+
+export const paymentTransactionStatusSchema = z.enum([
+  "pending",
+  "completed",
+  "failed",
+  "refunded",
+]);
+
+export const reminderChannelSchema = z.enum(["email", "sms", "whatsapp"]);
+
+export const reminderStatusSchema = z.enum([
+  "draft",
+  "scheduled",
+  "sent",
+  "delivered",
+  "failed",
+  "cancelled",
+]);
+
+export const backendPaymentAllocationSchema = z.object({
+  id: z.string().min(1),
+  paymentId: z.string().min(1),
+  invoiceId: z.string().min(1),
+  invoiceNumber: z.string().nullable().optional(),
+  amountMinor: z.number(),
+  createdAt: z.string(),
+});
+
+export const backendPaymentSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  customerId: z.string().min(1),
+  customerName: z.string().nullable().optional(),
+  paymentNumber: z.string().min(1),
+  method: paymentMethodSchema,
+  status: paymentTransactionStatusSchema,
+  amountMinor: z.number(),
+  allocatedMinor: z.number().default(0),
+  unallocatedMinor: z.number().default(0),
+  currency: z.string().default("INR"),
+  reference: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  receivedAt: z.string(),
+  recordedBy: z.string().nullable().optional(),
+  recordedByName: z.string().nullable().optional(),
+  version: z.number().int().default(1),
+  allocations: z.array(backendPaymentAllocationSchema).default([]),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const paymentListResponseSchema = z.object({
+  payments: z.array(backendPaymentSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const backendPaymentReminderSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  customerId: z.string().min(1),
+  customerName: z.string().nullable().optional(),
+  customerMobile: z.string().nullable().optional(),
+  customerEmail: z.string().nullable().optional(),
+  invoiceId: z.string().min(1),
+  invoiceNumber: z.string().nullable().optional(),
+  outstandingMinor: z.number(),
+  dueDate: z.string(),
+  channel: reminderChannelSchema,
+  status: reminderStatusSchema,
+  lastSentAt: z.string().nullable().optional(),
+  scheduledFor: z.string().nullable().optional(),
+  message: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const paymentReminderListResponseSchema = z.object({
+  reminders: z.array(backendPaymentReminderSchema),
+  nextCursor: z.string().nullable().optional(),
+});
+
 export type BackendUser = z.infer<typeof backendUserSchema>;
 export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
@@ -332,6 +445,7 @@ export type BusinessData = z.infer<typeof businessSchema>;
 export type MemberDetail = z.infer<typeof memberSchema>;
 export type BackendCustomer = z.infer<typeof backendCustomerSchema>;
 export type CustomerListResponse = z.infer<typeof customerListResponseSchema>;
+export type BackendCustomerLedgerEntry = z.infer<typeof customerLedgerEntrySchema>;
 export type CustomerLedgerSummary = z.infer<typeof customerLedgerSummarySchema>;
 export type BackendProduct = z.infer<typeof backendProductSchema>;
 export type ProductListResponse = z.infer<typeof productListResponseSchema>;
@@ -346,6 +460,11 @@ export type BackendInvoice = z.infer<typeof backendInvoiceSchema>;
 export type InvoiceListResponse = z.infer<typeof invoiceListResponseSchema>;
 export type InvoiceShareChannel = z.infer<typeof invoiceShareChannelSchema>;
 export type InvoiceShareResult = z.infer<typeof invoiceShareResultSchema>;
+export type BackendPaymentAllocation = z.infer<typeof backendPaymentAllocationSchema>;
+export type BackendPayment = z.infer<typeof backendPaymentSchema>;
+export type PaymentListResponse = z.infer<typeof paymentListResponseSchema>;
+export type BackendPaymentReminder = z.infer<typeof backendPaymentReminderSchema>;
+export type PaymentReminderListResponse = z.infer<typeof paymentReminderListResponseSchema>;
 
 /** Authentication results deliberately never contain browser-readable tokens. */
 export interface AuthResponseData {
@@ -490,6 +609,35 @@ export interface UpdateInvoiceInput {
 
 export type InvoiceMutationOptions = OrderMutationOptions;
 
+export interface PaymentAllocationInput {
+  invoiceId: string;
+  amountMinor: number;
+}
+
+export interface CreatePaymentInput {
+  customerId: string;
+  invoiceId?: string;
+  amountMinor: number;
+  method: PaymentMethod;
+  receivedAt?: string;
+  reference?: string;
+  notes?: string;
+  allocations?: PaymentAllocationInput[];
+}
+
+export interface AllocatePaymentInput {
+  allocations: PaymentAllocationInput[];
+}
+
+export interface CreatePaymentReminderInput {
+  invoiceId: string;
+  channel: ReminderChannel;
+  scheduledFor?: string;
+  message?: string;
+}
+
+export type PaymentMutationOptions = OrderMutationOptions;
+
 export function paiseToRupees(paise: number): number {
   return paise / 100;
 }
@@ -525,12 +673,92 @@ export function toFrontendCustomer(backend: BackendCustomer, ledger?: CustomerLe
     city: "",
     notes: backend.notes ?? undefined,
     openingBalance: 0,
-    totalPurchases: ledger ? paiseToRupees(ledger.totalBilledMinor) : 0,
-    totalPaid: ledger ? paiseToRupees(ledger.totalPaidMinor) : 0,
-    outstandingBalance: ledger ? paiseToRupees(ledger.outstandingMinor) : 0,
+    totalPurchases: paiseToRupees(ledger ? ledger.totalBilledMinor : backend.totalBilledMinor),
+    totalPaid: paiseToRupees(ledger ? ledger.totalPaidMinor : backend.totalPaidMinor),
+    outstandingBalance: paiseToRupees(ledger ? ledger.outstandingMinor : backend.outstandingMinor),
     status: backend.archivedAt ? "inactive" : "active",
     createdAt: backend.createdAt,
-    lastTransactionAt: backend.updatedAt,
+    lastTransactionAt: ledger?.lastTransactionAt ?? backend.lastTransactionAt ?? null,
+  };
+}
+
+export function toFrontendCustomerLedgerEntry(backend: BackendCustomerLedgerEntry): CustomerLedgerEntry {
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    customerId: backend.customerId,
+    date: backend.date,
+    transactionType: backend.transactionType,
+    description: backend.description,
+    referenceId: backend.referenceId ?? undefined,
+    referenceNumber: backend.referenceNumber ?? undefined,
+    debit: paiseToRupees(backend.debitMinor),
+    credit: paiseToRupees(backend.creditMinor),
+    runningBalance: paiseToRupees(backend.runningBalanceMinor),
+  };
+}
+
+export function toFrontendPayment(backend: BackendPayment): Payment {
+  const allocations: PaymentAllocation[] = backend.allocations.map((alloc) => ({
+    id: alloc.id,
+    paymentId: alloc.paymentId,
+    invoiceId: alloc.invoiceId,
+    invoiceNumber: alloc.invoiceNumber ?? undefined,
+    amount: paiseToRupees(alloc.amountMinor),
+    createdAt: alloc.createdAt,
+  }));
+
+  const primaryAllocation = allocations[0];
+  const invoiceNumberLabel =
+    allocations.length === 1
+      ? primaryAllocation?.invoiceNumber
+      : allocations.length > 1
+        ? `${allocations.length} invoices`
+        : undefined;
+
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    customerId: backend.customerId,
+    customerName: backend.customerName ?? undefined,
+    paymentNumber: backend.paymentNumber,
+    invoiceId: primaryAllocation?.invoiceId,
+    invoiceNumber: invoiceNumberLabel,
+    amount: paiseToRupees(backend.amountMinor),
+    allocatedAmount: paiseToRupees(backend.allocatedMinor),
+    unallocatedAmount: paiseToRupees(backend.unallocatedMinor),
+    paymentDate: backend.receivedAt,
+    method: backend.method as PaymentMethod,
+    status: backend.status as PaymentTransactionStatus,
+    referenceNumber: backend.reference ?? undefined,
+    notes: backend.notes ?? undefined,
+    recordedBy: backend.recordedByName ?? "Team member",
+    recordedById: backend.recordedBy ?? undefined,
+    version: backend.version,
+    allocations,
+    createdAt: backend.createdAt,
+  };
+}
+
+export function toFrontendPaymentReminder(backend: BackendPaymentReminder): PaymentReminder {
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    customerId: backend.customerId,
+    customerName: backend.customerName ?? undefined,
+    customerMobile: backend.customerMobile ?? undefined,
+    customerEmail: backend.customerEmail ?? undefined,
+    invoiceId: backend.invoiceId,
+    invoiceNumber: backend.invoiceNumber ?? undefined,
+    outstandingAmount: paiseToRupees(backend.outstandingMinor),
+    dueDate: backend.dueDate,
+    channel: backend.channel as ReminderChannel,
+    status: backend.status as ReminderStatus,
+    lastSentAt: backend.lastSentAt ?? null,
+    scheduledFor: backend.scheduledFor ?? null,
+    message: backend.message,
+    createdAt: backend.createdAt,
+    updatedAt: backend.updatedAt,
   };
 }
 
@@ -974,12 +1202,20 @@ export const apiClient = {
         { method: "DELETE" },
         messageSchema
       ),
-    getLedger: (businessId: string, customerId: string): Promise<CustomerLedgerSummary> =>
-      request(
-        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/ledger`,
+    getLedger: (
+      businessId: string,
+      customerId: string,
+      query?: { limit?: number }
+    ): Promise<CustomerLedgerSummary> => {
+      const search = new URLSearchParams();
+      if (query?.limit) search.set("limit", String(query.limit));
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/ledger${qs ? `?${qs}` : ""}`,
         {},
         customerLedgerSummarySchema
-      ),
+      );
+    },
   },
 
   products: {
@@ -1343,5 +1579,131 @@ export const apiClient = {
         window.clearTimeout(timeout);
       }
     },
+  },
+
+  payments: {
+    list: (
+      businessId: string,
+      query?: {
+        q?: string;
+        customerId?: string;
+        invoiceId?: string;
+        method?: PaymentMethod;
+        status?: PaymentTransactionStatus;
+        unallocatedOnly?: boolean;
+        from?: string;
+        to?: string;
+        limit?: number;
+        cursor?: string;
+      }
+    ): Promise<PaymentListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.customerId) search.set("customerId", query.customerId);
+      if (query?.invoiceId) search.set("invoiceId", query.invoiceId);
+      if (query?.method) search.set("method", query.method);
+      if (query?.status) search.set("status", query.status);
+      if (query?.unallocatedOnly) search.set("unallocatedOnly", "true");
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payments${qs ? `?${qs}` : ""}`,
+        {},
+        paymentListResponseSchema
+      );
+    },
+    get: (businessId: string, paymentId: string): Promise<BackendPayment> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payments/${encodeURIComponent(paymentId)}`,
+        {},
+        backendPaymentSchema
+      ),
+    create: (
+      businessId: string,
+      data: CreatePaymentInput,
+      options?: PaymentMutationOptions
+    ): Promise<BackendPayment> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payments`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendPaymentSchema
+      ),
+    allocate: (
+      businessId: string,
+      paymentId: string,
+      data: AllocatePaymentInput,
+      options?: PaymentMutationOptions
+    ): Promise<BackendPayment> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payments/${encodeURIComponent(paymentId)}/allocations`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendPaymentSchema
+      ),
+  },
+
+  paymentReminders: {
+    list: (
+      businessId: string,
+      query?: {
+        status?: ReminderStatus;
+        channel?: ReminderChannel;
+        customerId?: string;
+        invoiceId?: string;
+        limit?: number;
+        cursor?: string;
+      }
+    ): Promise<PaymentReminderListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.status) search.set("status", query.status);
+      if (query?.channel) search.set("channel", query.channel);
+      if (query?.customerId) search.set("customerId", query.customerId);
+      if (query?.invoiceId) search.set("invoiceId", query.invoiceId);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payment-reminders${qs ? `?${qs}` : ""}`,
+        {},
+        paymentReminderListResponseSchema
+      );
+    },
+    create: (
+      businessId: string,
+      data: CreatePaymentReminderInput,
+      options?: PaymentMutationOptions
+    ): Promise<BackendPaymentReminder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payment-reminders`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+          body: JSON.stringify(data),
+        },
+        backendPaymentReminderSchema
+      ),
+    cancel: (
+      businessId: string,
+      reminderId: string,
+      options?: PaymentMutationOptions
+    ): Promise<BackendPaymentReminder> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/payment-reminders/${encodeURIComponent(reminderId)}/cancel`,
+        {
+          method: "POST",
+          headers: buildOrderMutationHeaders(options),
+        },
+        backendPaymentReminderSchema
+      ),
   },
 };

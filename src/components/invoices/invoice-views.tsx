@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { ReminderAction } from "@/components/payments";
 import { Breadcrumbs, PageHeader } from "@/components/shared";
 import {
   Button,
@@ -19,8 +20,10 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  CurrencyDisplay,
   EmptyState,
   ErrorState,
+  PaymentStatusBadge,
   Skeleton,
   SkeletonGroup,
   buttonStyles,
@@ -32,6 +35,7 @@ import {
   toFrontendCustomer,
   toFrontendInvoice,
   toFrontendOrder,
+  toFrontendPayment,
   toFrontendProduct,
 } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
@@ -261,6 +265,21 @@ export function InvoiceDetailView({ invoiceId }: { invoiceId: string }) {
     },
   });
 
+  const invoicePaymentsQuery = useQuery({
+    queryKey: ["payments", activeBusinessId, "invoice", invoiceId],
+    enabled: Boolean(activeBusinessId && invoiceId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      if (!activeBusinessId) throw new Error("No active business selected");
+      const res = await apiClient.payments.list(activeBusinessId, {
+        invoiceId,
+        limit: 50,
+      });
+      return res.payments.map(toFrontendPayment);
+    },
+  });
+
   if (!isInitialized || (activeBusinessId && (invoiceQuery.isPending || businessQuery.isPending))) {
     return (
       <SkeletonGroup className="space-y-6" label="Loading invoice details">
@@ -383,34 +402,88 @@ export function InvoiceDetailView({ invoiceId }: { invoiceId: string }) {
 
       <section className="grid gap-5 xl:grid-cols-2">
         <Card>
-          <CardHeader className="flex-row items-center justify-between">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle>Payment status</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
-                Amount paid and remaining balance for this invoice
+                Amount paid, remaining balance and allocated payment receipts
               </p>
             </div>
             {invoice.status !== "draft" && invoice.status !== "cancelled" && invoice.balanceDue > 0 ? (
-              <Link
-                className={buttonStyles({ size: "sm" })}
-                href={`/payments/record?invoiceId=${invoice.id}&customerId=${invoice.customerId}`}
-              >
-                Record payment
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <ReminderAction
+                  amount={invoice.balanceDue}
+                  customerId={invoice.customerId}
+                  customerName={customerName}
+                  invoiceId={invoice.id}
+                  invoiceNumber={invoice.invoiceNumber}
+                />
+                <Link
+                  className={buttonStyles({ size: "sm" })}
+                  href={`/payments/record?invoiceId=${invoice.id}&customerId=${invoice.customerId}`}
+                >
+                  Record payment
+                </Link>
+              </div>
             ) : null}
           </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Amount paid</span>
-              <span className="font-semibold">₹{invoice.amountPaid.toLocaleString("en-IN")}</span>
+          <CardContent className="space-y-4 text-sm">
+            <div className="space-y-2">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Amount paid</span>
+                <span className="font-semibold">₹{invoice.amountPaid.toLocaleString("en-IN")}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Balance due</span>
+                <span className="font-bold">₹{invoice.balanceDue.toLocaleString("en-IN")}</span>
+              </div>
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Balance due</span>
-              <span className="font-bold">₹{invoice.balanceDue.toLocaleString("en-IN")}</span>
+
+            <div className="border-t border-border pt-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Payment receipts
+              </p>
+              {invoicePaymentsQuery.isPending ? (
+                <Skeleton className="h-14" />
+              ) : invoicePaymentsQuery.isError ? (
+                <p className="text-xs text-destructive">
+                  Could not load payment receipts right now.
+                </p>
+              ) : (invoicePaymentsQuery.data ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No payments recorded against this invoice yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-border rounded-lg border border-border">
+                  {(invoicePaymentsQuery.data ?? []).map((payment) => {
+                    const allocatedForInvoice =
+                      payment.allocations?.find((a) => a.invoiceId === invoice.id)?.amount ??
+                      payment.amount;
+                    return (
+                      <div
+                        className="flex items-center justify-between gap-3 px-3 py-2.5"
+                        key={payment.id}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium">
+                            {payment.paymentNumber ?? payment.referenceNumber ?? "Payment"}
+                          </p>
+                          <p className="text-xs capitalize text-muted-foreground">
+                            {payment.method.replaceAll("_", " ")} ·{" "}
+                            {formatDateTime(payment.paymentDate)}
+                            {payment.referenceNumber ? ` · Ref ${payment.referenceNumber}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 text-right">
+                          <PaymentStatusBadge status={payment.status} />
+                          <CurrencyDisplay amount={allocatedForInvoice} className="font-semibold" />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <p className="pt-2 text-xs text-muted-foreground">
-              Detailed payment receipts will populate automatically once Payments integration is enabled.
-            </p>
           </CardContent>
         </Card>
 
