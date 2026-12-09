@@ -1,18 +1,18 @@
 import { create } from "zustand";
 
-export type AISimulationScenario = "ready" | "offline" | "limit_reached" | "failure";
-
 interface AIAssistantState {
-  scenario: AISimulationScenario;
+  businessId: string | null;
   isGenerating: boolean;
   activeConversationId: string | null;
+  businessDataEnabled: boolean;
   isDrawerOpen: boolean;
   selectedActionPrompt: string | null;
 
   // Actions
-  setScenario: (scenario: AISimulationScenario) => void;
+  syncBusinessId: (businessId: string | null) => void;
   setGenerating: (isGenerating: boolean) => void;
   setActiveConversationId: (id: string | null) => void;
+  setBusinessDataEnabled: (enabled: boolean) => void;
   setDrawerOpen: (open: boolean) => void;
   toggleDrawer: () => void;
   setSelectedActionPrompt: (prompt: string | null) => void;
@@ -20,23 +20,36 @@ interface AIAssistantState {
 }
 
 export const useAIAssistantStore = create<AIAssistantState>((set) => ({
-  scenario: "ready",
+  businessId: null,
   isGenerating: false,
-  activeConversationId: "conv_001",
+  activeConversationId: null,
+  businessDataEnabled: true,
   isDrawerOpen: false,
   selectedActionPrompt: null,
 
-  setScenario: (scenario) => set({ scenario }),
+  syncBusinessId: (businessId) =>
+    set((state) =>
+      state.businessId === businessId
+        ? state
+        : {
+            businessId,
+            activeConversationId: null,
+            selectedActionPrompt: null,
+            isGenerating: false,
+          }
+    ),
   setGenerating: (isGenerating) => set({ isGenerating }),
   setActiveConversationId: (activeConversationId) => set({ activeConversationId }),
+  setBusinessDataEnabled: (businessDataEnabled) => set({ businessDataEnabled }),
   setDrawerOpen: (isDrawerOpen) => set({ isDrawerOpen }),
   toggleDrawer: () => set((state) => ({ isDrawerOpen: !state.isDrawerOpen })),
   setSelectedActionPrompt: (selectedActionPrompt) => set({ selectedActionPrompt }),
   resetAssistant: () =>
     set({
-      scenario: "ready",
+      businessId: null,
       isGenerating: false,
-      activeConversationId: "conv_001",
+      activeConversationId: null,
+      businessDataEnabled: true,
       isDrawerOpen: false,
       selectedActionPrompt: null,
     }),

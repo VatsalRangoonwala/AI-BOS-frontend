@@ -6,6 +6,7 @@ export const revalidate = 0;
 const ACCESS_TOKEN_COOKIE = "aibos_access_token";
 const REFRESH_TOKEN_COOKIE = "aibos_refresh_token";
 const REQUEST_TIMEOUT_MS = 15_000;
+const STREAM_TIMEOUT_MS = 65_000;
 const MAX_REQUEST_BODY_BYTES = 1_048_576;
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const AUTH_EXCHANGE_PATHS = new Set([
@@ -20,6 +21,7 @@ type TokenPair = { accessToken: string; refreshToken?: string; expiresIn?: numbe
 type BackendResponse = {
   body: unknown;
   rawBody?: ArrayBuffer;
+  rawStream?: ReadableStream<Uint8Array> | null;
   contentType?: string;
   headers: Headers;
   status: number;
@@ -212,7 +214,15 @@ function headersForBackend(
   const idempotencyKey = request.headers.get("idempotency-key");
   const ifMatch = request.headers.get("if-match");
 
-  headers.set("Accept", accept?.includes("application/json") ? accept : "application/json");
+  const normalizedAccept = accept?.trim() ?? "";
+  if (normalizedAccept.includes("text/event-stream")) {
+    headers.set("Accept", normalizedAccept);
+  } else {
+    headers.set(
+      "Accept",
+      normalizedAccept.includes("application/json") ? normalizedAccept : "application/json"
+    );
+  }
   headers.set("X-Request-ID", requestId);
 
   if (contentType) headers.set("Content-Type", contentType);
@@ -243,6 +253,47 @@ async function readBody(request: NextRequest): Promise<ArrayBuffer | undefined> 
   return body;
 }
 
+function wrapStreamWithCleanup(
+  upstream: ReadableStream<Uint8Array> | null,
+  onDone: (aborted: boolean) => void
+): ReadableStream<Uint8Array> {
+  if (!upstream) {
+    onDone(false);
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    });
+  }
+  const reader = upstream.getReader();
+  let finished = false;
+  const finish = (aborted: boolean) => {
+    if (finished) return;
+    finished = true;
+    onDone(aborted);
+  };
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          finish(false);
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        finish(true);
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      finish(true);
+      await reader.cancel(reason).catch(() => undefined);
+    },
+  });
+}
+
 async function fetchBackend(
   url: URL,
   request: NextRequest,
@@ -250,8 +301,26 @@ async function fetchBackend(
   body: BodyInit | undefined,
   accessToken?: string
 ): Promise<BackendResponse> {
+  const isStreamRequest = (request.headers.get("accept") ?? "").includes("text/event-stream");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    isStreamRequest ? STREAM_TIMEOUT_MS : REQUEST_TIMEOUT_MS
+  );
+  const onAbort = () => controller.abort();
+  request.signal?.addEventListener("abort", onAbort, { once: true });
+  if (request.signal?.aborted) {
+    controller.abort();
+  }
+
+  let handoffStream = false;
+  const cleanup = (abortUpstream = false) => {
+    clearTimeout(timeout);
+    request.signal?.removeEventListener("abort", onAbort);
+    if (abortUpstream) {
+      controller.abort();
+    }
+  };
 
   try {
     const response = await fetch(url, {
@@ -264,6 +333,17 @@ async function fetchBackend(
     });
 
     const contentType = response.headers.get("content-type") ?? "";
+    if (response.ok && contentType.toLowerCase().startsWith("text/event-stream")) {
+      handoffStream = true;
+      return {
+        body: null,
+        rawStream: wrapStreamWithCleanup(response.body, (aborted) => cleanup(aborted)),
+        contentType,
+        headers: response.headers,
+        status: response.status,
+      };
+    }
+
     if (contentType.toLowerCase().startsWith("application/pdf")) {
       return {
         body: null,
@@ -281,7 +361,9 @@ async function fetchBackend(
       status: response.status,
     };
   } finally {
-    clearTimeout(timeout);
+    if (!handoffStream) {
+      cleanup();
+    }
   }
 }
 
@@ -367,6 +449,22 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Next
     if (backendResponse.status === 401 || routePath === "api/v1/auth/logout") {
       clearSessionCookies(response);
     }
+    return response;
+  }
+
+  if (backendResponse.rawStream !== undefined) {
+    const resHeaders = new Headers();
+    resHeaders.set("Content-Type", backendResponse.contentType || "text/event-stream; charset=utf-8");
+    resHeaders.set("Cache-Control", "private, no-cache, no-store");
+    resHeaders.set("Connection", "keep-alive");
+    resHeaders.set("X-Accel-Buffering", "no");
+    resHeaders.set("X-Content-Type-Options", "nosniff");
+    resHeaders.set("X-Request-ID", backendResponse.headers.get("x-request-id") ?? requestId);
+    const response = new NextResponse(backendResponse.rawStream, {
+      status: backendResponse.status,
+      headers: resHeaders,
+    });
+    if (refreshedTokens) setSessionCookies(response, refreshedTokens);
     return response;
   }
 

@@ -112,4 +112,128 @@ describe("BFF proxy route header forwarding", () => {
     const received = new Uint8Array(await response.arrayBuffer());
     expect(new TextDecoder().decode(received)).toContain("%PDF-1.4");
   });
+
+  it("streams text/event-stream responses and preserves Accept and Idempotency-Key headers", async () => {
+    const encoder = new TextEncoder();
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('event: message.started\ndata: {"messageId":"msg_1"}\n\n')
+        );
+        controller.enqueue(encoder.encode('event: text.delta\ndata: {"delta":"Hello"}\n\n'));
+        controller.close();
+      },
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(sseStream, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "X-Request-Id": "req-sse-1",
+        },
+      })
+    );
+
+    const request = new NextRequest(
+      "http://localhost:3000/api/backend/api/v1/businesses/biz-1/conversations/conv-1/messages",
+      {
+        method: "POST",
+        headers: {
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+          accept: "text/event-stream",
+          "x-business-id": "biz-1",
+          "idempotency-key": "idem-msg-1",
+          cookie: "aibos_access_token=jwt-token-xyz",
+        },
+        body: JSON.stringify({ content: "Who has not paid me yet?", businessDataEnabled: true }),
+      }
+    );
+
+    const response = await POST(request, {
+      params: Promise.resolve({
+        path: ["api", "v1", "businesses", "biz-1", "conversations", "conv-1", "messages"],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("text/event-stream");
+    expect(response.headers.get("Cache-Control")).toBe("private, no-cache, no-store");
+    expect(response.headers.get("X-Accel-Buffering")).toBe("no");
+
+    const [, init] = fetchSpy.mock.calls[0]!;
+    const forwardedHeaders = new Headers(init?.headers);
+    expect(forwardedHeaders.get("Accept")).toBe("text/event-stream");
+    expect(forwardedHeaders.get("Idempotency-Key")).toBe("idem-msg-1");
+    expect(forwardedHeaders.get("X-Business-ID")).toBe("biz-1");
+
+    const text = await response.text();
+    expect(text).toContain("event: message.started");
+    expect(text).toContain('data: {"delta":"Hello"}');
+  });
+
+  it("refreshes session on pre-stream 401 and retries the SSE stream", async () => {
+    const encoder = new TextEncoder();
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: text.delta\ndata: {"delta":"OK"}\n\n'));
+        controller.close();
+      },
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: "unauthorized", message: "expired" } }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            accessToken: "fresh-access-jwt",
+            refreshToken: "fresh-refresh-jwt",
+            expiresIn: 900,
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(sseStream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        })
+      );
+
+    const request = new NextRequest(
+      "http://localhost:3000/api/backend/api/v1/businesses/biz-1/conversations/conv-1/messages",
+      {
+        method: "POST",
+        headers: {
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+          accept: "text/event-stream",
+          "x-business-id": "biz-1",
+          cookie: "aibos_access_token=old-jwt; aibos_refresh_token=old-refresh",
+        },
+        body: JSON.stringify({ content: "Check stock" }),
+      }
+    );
+
+    const response = await POST(request, {
+      params: Promise.resolve({
+        path: ["api", "v1", "businesses", "biz-1", "conversations", "conv-1", "messages"],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    expect(response.headers.get("set-cookie")).toContain("aibos_access_token=fresh-access-jwt");
+    expect(await response.text()).toContain('data: {"delta":"OK"}');
+  });
 });

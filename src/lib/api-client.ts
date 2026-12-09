@@ -32,6 +32,7 @@ import type {
 const API_PROXY_PREFIX = "/api/backend";
 const ACTIVE_BUSINESS_KEY = "aibos_active_business_id";
 const CLIENT_REQUEST_TIMEOUT_MS = 15_000;
+const CLIENT_STREAM_TIMEOUT_MS = 65_000;
 
 export interface ApiErrorPayload {
   code: string;
@@ -804,6 +805,290 @@ export const outboxEventListResponseSchema = z.object({
   nextCursor: z.string().nullable().optional(),
 });
 
+export const aiMessageRoleSchema = z.enum(["user", "assistant", "system", "tool"]);
+
+export const aiMessageStatusSchema = z.enum([
+  "sending",
+  "thinking",
+  "tool_running",
+  "confirmation_required",
+  "success",
+  "failed",
+  "usage_limit_reached",
+]);
+
+export const aiActionTypeSchema = z.enum([
+  "confirm",
+  "edit",
+  "cancel",
+  "navigate",
+  "regenerate",
+  "copy",
+]);
+
+export const aiResultCardTypeSchema = z.enum([
+  "invoice",
+  "analytics",
+  "inventory",
+  "customer",
+  "payment",
+  "order",
+]);
+
+export const aiToolModeSchema = z.enum(["read", "write"]);
+
+export const aiToolAuthorizationStatusSchema = z.enum([
+  "allowed",
+  "denied",
+  "validation_failed",
+]);
+
+export const aiConfirmationStatusSchema = z.enum([
+  "not_required",
+  "pending",
+  "confirmed",
+  "cancelled",
+  "expired",
+  "failed",
+]);
+
+export const aiToolExecutionStatusSchema = z.enum([
+  "pending",
+  "completed",
+  "previewed",
+  "denied",
+  "failed",
+]);
+
+export const aiActionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  type: aiActionTypeSchema,
+  href: z.string().nullable().optional(),
+  requiresConfirmation: z.boolean().optional(),
+  actionId: z.string().nullable().optional(),
+  status: z.string().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
+});
+
+export const aiResultCardFieldSchema = z.object({
+  label: z.string(),
+  value: z
+    .union([z.string(), z.number(), z.boolean(), z.null()])
+    .transform((v) => (v === null ? "" : v)),
+});
+
+export const aiResultCardSchema = z.object({
+  type: aiResultCardTypeSchema,
+  title: z.string(),
+  summary: z.string(),
+  relatedEntityId: z.string().nullable().optional(),
+  fields: z
+    .array(aiResultCardFieldSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+});
+
+export const assistantToolCallSummarySchema = z.object({
+  id: z.string().min(1),
+  toolName: z.string().min(1),
+  mode: aiToolModeSchema,
+  authorizationStatus: aiToolAuthorizationStatusSchema,
+  confirmationStatus: aiConfirmationStatusSchema,
+  executionStatus: aiToolExecutionStatusSchema,
+  durationMs: z.number().int(),
+  errorCode: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
+export const assistantConfirmationSchema = z.object({
+  id: z.string().min(1),
+  conversationId: z.string().min(1),
+  messageId: z.string().min(1),
+  toolName: z.string().min(1),
+  entityType: z.string().nullable().optional(),
+  entityId: z.string().nullable().optional(),
+  expectedVersion: z.number().int().nullable().optional(),
+  summary: z.string(),
+  previewCard: aiResultCardSchema,
+  status: aiConfirmationStatusSchema,
+  expiresAt: z.string(),
+  confirmedAt: z.string().nullable().optional(),
+  cancelledAt: z.string().nullable().optional(),
+  resultEntityType: z.string().nullable().optional(),
+  resultEntityId: z.string().nullable().optional(),
+  resultCard: aiResultCardSchema.nullable().optional(),
+  failureReason: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const aiMessageFeedbackSchema = z
+  .enum(["up", "down"])
+  .nullish()
+  .transform((v) => v ?? null);
+
+export const backendAIMessageSchema = z.object({
+  id: z.string().min(1),
+  conversationId: z.string().min(1),
+  role: aiMessageRoleSchema,
+  content: z.string(),
+  status: aiMessageStatusSchema,
+  timestamp: z.string(),
+  model: z.string().nullable().optional(),
+  providerRequestId: z.string().nullable().optional(),
+  inputTokens: z.number().int().default(0),
+  outputTokens: z.number().int().default(0),
+  estimatedCostMicros: z.number().int().default(0),
+  latencyMs: z.number().int().default(0),
+  toolCount: z.number().int().default(0),
+  actions: z
+    .array(aiActionSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  resultCard: aiResultCardSchema.nullable().optional(),
+  toolCalls: z
+    .array(assistantToolCallSummarySchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  feedback: aiMessageFeedbackSchema,
+  errorCode: z.string().nullable().optional(),
+  errorMessage: z.string().nullable().optional(),
+});
+
+export const assistantUsageSchema = z.object({
+  businessId: z.string().min(1),
+  periodKey: z.string(),
+  periodStart: z.string(),
+  periodEnd: z.string(),
+  planKey: z.string(),
+  actionLimit: z.number().int(),
+  actionsUsed: z.number().int(),
+  remainingActions: z.number().int(),
+  callsCount: z.number().int(),
+  inputTokens: z.number().int(),
+  outputTokens: z.number().int(),
+  estimatedCostMicros: z.number().int(),
+  toolCallsCount: z.number().int(),
+  errorsCount: z.number().int(),
+  lastErrorAt: z.string().nullable().optional(),
+});
+
+export const aiConversationSummarySchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  userId: z.string().min(1),
+  title: z.string(),
+  model: z.string(),
+  lastMessageAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  archivedAt: z.string().nullable().optional(),
+});
+
+export const aiConversationSchema = aiConversationSummarySchema.extend({
+  messages: z
+    .array(backendAIMessageSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  confirmations: z
+    .array(assistantConfirmationSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  usage: assistantUsageSchema.nullable().optional(),
+});
+
+export const conversationListResponseSchema = z.object({
+  conversations: z
+    .array(aiConversationSummarySchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const archiveConversationResponseSchema = z.object({
+  id: z.string().min(1),
+  archivedAt: z.string(),
+});
+
+export const assistantActionExecutionResultSchema = z.object({
+  action: assistantConfirmationSchema,
+  resultCard: aiResultCardSchema.nullable().optional(),
+  entityType: z.string().nullable().optional(),
+  entityId: z.string().nullable().optional(),
+});
+
+const assistantSseBaseFields = {
+  conversationId: z.string().optional(),
+  messageId: z.string().optional(),
+  requestId: z.string().optional(),
+  timestamp: z.string().optional(),
+};
+
+export const assistantSseMessageStartedSchema = z.object({
+  ...assistantSseBaseFields,
+  userMessageId: z.string().min(1),
+  model: z.string(),
+});
+
+export const assistantSseTextDeltaSchema = z.object({
+  ...assistantSseBaseFields,
+  delta: z.string(),
+});
+
+export const assistantSseToolStartedSchema = z.object({
+  ...assistantSseBaseFields,
+  toolCallId: z.string(),
+  toolName: z.string(),
+  mode: aiToolModeSchema,
+});
+
+export const assistantSseToolPreviewSchema = z.object({
+  ...assistantSseBaseFields,
+  toolCallId: z.string(),
+  toolName: z.string(),
+  actionId: z.string().min(1),
+  summary: z.string(),
+  resultCard: aiResultCardSchema,
+  expiresAt: z.string(),
+});
+
+export const assistantSseConfirmationRequiredSchema = z.object({
+  ...assistantSseBaseFields,
+  actionId: z.string().min(1),
+  toolName: z.string(),
+  summary: z.string(),
+  resultCard: aiResultCardSchema,
+  actions: z
+    .array(aiActionSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  expiresAt: z.string(),
+});
+
+export const assistantSseToolCompletedSchema = z.object({
+  ...assistantSseBaseFields,
+  toolCallId: z.string(),
+  toolName: z.string(),
+  status: aiToolExecutionStatusSchema,
+  durationMs: z.number().int(),
+  resultCard: aiResultCardSchema.nullable().optional(),
+});
+
+export const assistantSseMessageCompletedSchema = z.object({
+  ...assistantSseBaseFields,
+  message: backendAIMessageSchema,
+  usage: assistantUsageSchema.nullable().optional(),
+});
+
+export const assistantSseErrorSchema = z.object({
+  ...assistantSseBaseFields,
+  code: z.string(),
+  message: z.string(),
+  retryable: z.boolean().default(false),
+  messageObj: backendAIMessageSchema.nullable().optional(),
+});
+
 export type BackendUser = z.infer<typeof backendUserSchema>;
 export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
@@ -864,6 +1149,57 @@ export type NotificationDeliveryListResponse = z.infer<
 >;
 export type OutboxEventData = z.infer<typeof outboxEventSummarySchema>;
 export type OutboxEventListResponse = z.infer<typeof outboxEventListResponseSchema>;
+export type BackendAIAction = z.infer<typeof aiActionSchema>;
+export type BackendAIResultCard = z.infer<typeof aiResultCardSchema>;
+export type AssistantToolCallSummary = z.infer<typeof assistantToolCallSummarySchema>;
+export type AssistantConfirmationStatus = z.infer<typeof aiConfirmationStatusSchema>;
+export type AssistantConfirmation = z.infer<typeof assistantConfirmationSchema>;
+export type BackendAIMessageStatus = z.infer<typeof aiMessageStatusSchema>;
+export type BackendAIMessage = z.infer<typeof backendAIMessageSchema>;
+export type AssistantUsage = z.infer<typeof assistantUsageSchema>;
+export type AIConversationSummary = z.infer<typeof aiConversationSummarySchema>;
+export type BackendAIConversation = z.infer<typeof aiConversationSchema>;
+export type ConversationListResponse = z.infer<typeof conversationListResponseSchema>;
+export type ArchiveConversationResponse = z.infer<typeof archiveConversationResponseSchema>;
+export type AssistantActionExecutionResult = z.infer<
+  typeof assistantActionExecutionResultSchema
+>;
+
+export type AssistantSSEEvent =
+  | { id?: string; type: "message.started"; data: z.infer<typeof assistantSseMessageStartedSchema> }
+  | { id?: string; type: "text.delta"; data: z.infer<typeof assistantSseTextDeltaSchema> }
+  | { id?: string; type: "tool.started"; data: z.infer<typeof assistantSseToolStartedSchema> }
+  | { id?: string; type: "tool.preview"; data: z.infer<typeof assistantSseToolPreviewSchema> }
+  | {
+      id?: string;
+      type: "confirmation.required";
+      data: z.infer<typeof assistantSseConfirmationRequiredSchema>;
+    }
+  | { id?: string; type: "tool.completed"; data: z.infer<typeof assistantSseToolCompletedSchema> }
+  | {
+      id?: string;
+      type: "message.completed";
+      data: z.infer<typeof assistantSseMessageCompletedSchema>;
+    }
+  | { id?: string; type: "error"; data: z.infer<typeof assistantSseErrorSchema> };
+
+export interface ListConversationsQuery {
+  q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface StreamAssistantMessageInput {
+  content: string;
+  businessDataEnabled?: boolean;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+  onEvent: (event: AssistantSSEEvent) => void;
+}
+
+export interface StreamAssistantMessageResult {
+  terminalEvent: "message.completed" | "error" | null;
+}
 
 /** Authentication results deliberately never contain browser-readable tokens. */
 export interface AuthResponseData {
@@ -1497,6 +1833,177 @@ export function setStoredActiveBusinessId(businessId: string) {
 export function clearStoredActiveBusinessId() {
   if (typeof window === "undefined") return;
   window.sessionStorage.removeItem(ACTIVE_BUSINESS_KEY);
+}
+
+function parseAssistantSseFrame(frame: string): AssistantSSEEvent | null {
+  const lines = frame.split("\n");
+  let id: string | undefined;
+  let eventType = "";
+  const dataLines: string[] = [];
+
+  for (const line of lines) {
+    if (!line || line.startsWith(":")) continue;
+    const colonIndex = line.indexOf(":");
+    const field = colonIndex === -1 ? line : line.slice(0, colonIndex);
+    const value =
+      colonIndex === -1 ? "" : line.slice(colonIndex + 1).replace(/^ /, "");
+
+    if (field === "id") {
+      id = value;
+    } else if (field === "event") {
+      eventType = value.trim();
+    } else if (field === "data") {
+      dataLines.push(value);
+    }
+  }
+
+  if (dataLines.length === 0) return null;
+  const payload = readJson(dataLines.join("\n"));
+  if (payload === null) {
+    throw new ApiError(502, {
+      code: "invalid_response",
+      message: "The assistant stream returned malformed event data.",
+    });
+  }
+
+  const schemaMap = {
+    "message.started": assistantSseMessageStartedSchema,
+    "text.delta": assistantSseTextDeltaSchema,
+    "tool.started": assistantSseToolStartedSchema,
+    "tool.preview": assistantSseToolPreviewSchema,
+    "confirmation.required": assistantSseConfirmationRequiredSchema,
+    "tool.completed": assistantSseToolCompletedSchema,
+    "message.completed": assistantSseMessageCompletedSchema,
+    error: assistantSseErrorSchema,
+  } as const;
+
+  if (!(eventType in schemaMap)) {
+    return null;
+  }
+
+  const key = eventType as keyof typeof schemaMap;
+  const parsed = schemaMap[key].safeParse(payload);
+  if (!parsed.success) {
+    throw new ApiError(502, {
+      code: "invalid_response",
+      message: "The assistant stream returned an unexpected event payload.",
+    });
+  }
+
+  return { id, type: key, data: parsed.data } as AssistantSSEEvent;
+}
+
+async function streamAssistantTurn(
+  businessId: string,
+  conversationId: string,
+  input: StreamAssistantMessageInput
+): Promise<StreamAssistantMessageResult> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), CLIENT_STREAM_TIMEOUT_MS);
+  const onCallerAbort = () => controller.abort();
+  input.signal?.addEventListener("abort", onCallerAbort, { once: true });
+  if (input.signal?.aborted) {
+    controller.abort();
+  }
+
+  const headers = new Headers();
+  headers.set("Accept", "text/event-stream");
+  headers.set("Content-Type", "application/json");
+  headers.set("X-Request-ID", requestId());
+  headers.set("X-Business-ID", businessId);
+  if (input.idempotencyKey) {
+    headers.set("Idempotency-Key", input.idempotencyKey);
+  }
+
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let terminalEvent: "message.completed" | "error" | null = null;
+
+  try {
+    const response = await fetch(
+      `${API_PROXY_PREFIX}/api/v1/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(conversationId)}/messages`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          content: input.content,
+          ...(input.businessDataEnabled !== undefined
+            ? { businessDataEnabled: input.businessDataEnabled }
+            : {}),
+        }),
+        credentials: "same-origin",
+        signal: controller.signal,
+      }
+    );
+
+    if (!response.ok) {
+      const json = readJson(await response.text());
+      throw new ApiError(response.status, normaliseErrorPayload(json, response.status));
+    }
+
+    if (!response.body) {
+      throw new ApiError(502, {
+        code: "empty_stream",
+        message: "The assistant returned an empty response stream.",
+        requestId: response.headers.get("X-Request-ID") ?? undefined,
+      });
+    }
+
+    reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        buffer += decoder.decode();
+        break;
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+      buffer = buffer.replace(/\r\n/g, "\n").replace(/\r(?!$)/g, "\n");
+
+      let separatorIndex = buffer.indexOf("\n\n");
+      while (separatorIndex !== -1) {
+        const frame = buffer.slice(0, separatorIndex);
+        buffer = buffer.slice(separatorIndex + 2);
+        const event = parseAssistantSseFrame(frame);
+        if (event) {
+          if (event.type === "message.completed" || event.type === "error") {
+            terminalEvent = event.type;
+          }
+          input.onEvent(event);
+        }
+        separatorIndex = buffer.indexOf("\n\n");
+      }
+    }
+
+    const trailing = buffer.replace(/\r/g, "\n").trim();
+    if (trailing) {
+      const event = parseAssistantSseFrame(trailing);
+      if (event) {
+        if (event.type === "message.completed" || event.type === "error") {
+          terminalEvent = event.type;
+        }
+        input.onEvent(event);
+      }
+    }
+
+    return { terminalEvent };
+  } catch (error) {
+    if (input.signal?.aborted) {
+      throw new ApiError(0, {
+        code: "stream_aborted",
+        message: "Assistant response cancelled.",
+      });
+    }
+    if (error instanceof ApiError) throw error;
+
+    throw new ApiError(0, normaliseErrorPayload(null, 0));
+  } finally {
+    window.clearTimeout(timeout);
+    input.signal?.removeEventListener("abort", onCallerAbort);
+    reader?.releaseLock();
+  }
 }
 
 function buildOrderMutationHeaders(options?: OrderMutationOptions): HeadersInit | undefined {
@@ -2352,6 +2859,116 @@ export const apiClient = {
           method: "POST",
         },
         outboxEventSummarySchema
+      ),
+  },
+  assistant: {
+    listConversations: (
+      businessId: string,
+      query?: ListConversationsQuery
+    ): Promise<ConversationListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.q) search.set("q", query.q);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/conversations${qs ? `?${qs}` : ""}`,
+        { headers: { "X-Business-ID": businessId } },
+        conversationListResponseSchema
+      );
+    },
+    createConversation: (
+      businessId: string,
+      input?: { title?: string }
+    ): Promise<BackendAIConversation> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/conversations`,
+        {
+          method: "POST",
+          headers: { "X-Business-ID": businessId },
+          body: JSON.stringify(input ?? {}),
+        },
+        aiConversationSchema
+      ),
+    getConversation: (
+      businessId: string,
+      conversationId: string
+    ): Promise<BackendAIConversation> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(conversationId)}`,
+        { headers: { "X-Business-ID": businessId } },
+        aiConversationSchema
+      ),
+    archiveConversation: (
+      businessId: string,
+      conversationId: string
+    ): Promise<ArchiveConversationResponse> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(conversationId)}`,
+        {
+          method: "DELETE",
+          headers: { "X-Business-ID": businessId },
+        },
+        archiveConversationResponseSchema
+      ),
+    streamMessage: (
+      businessId: string,
+      conversationId: string,
+      input: StreamAssistantMessageInput
+    ): Promise<StreamAssistantMessageResult> =>
+      streamAssistantTurn(businessId, conversationId, input),
+    updateMessageFeedback: (
+      businessId: string,
+      conversationId: string,
+      messageId: string,
+      feedback: "up" | "down" | null
+    ): Promise<BackendAIMessage> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/feedback`,
+        {
+          method: "PATCH",
+          headers: { "X-Business-ID": businessId },
+          body: JSON.stringify({ feedback }),
+        },
+        backendAIMessageSchema
+      ),
+    getUsage: (businessId: string): Promise<AssistantUsage> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/assistant/usage`,
+        { headers: { "X-Business-ID": businessId } },
+        assistantUsageSchema
+      ),
+    confirmAction: (
+      businessId: string,
+      actionId: string,
+      options?: { idempotencyKey?: string }
+    ): Promise<AssistantActionExecutionResult> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/assistant/actions/${encodeURIComponent(actionId)}/confirm`,
+        {
+          method: "POST",
+          headers: {
+            "X-Business-ID": businessId,
+            ...(options?.idempotencyKey
+              ? { "Idempotency-Key": options.idempotencyKey }
+              : {}),
+          },
+          body: JSON.stringify({}),
+        },
+        assistantActionExecutionResultSchema
+      ),
+    cancelAction: (
+      businessId: string,
+      actionId: string
+    ): Promise<AssistantActionExecutionResult> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/assistant/actions/${encodeURIComponent(actionId)}/cancel`,
+        {
+          method: "POST",
+          headers: { "X-Business-ID": businessId },
+          body: JSON.stringify({}),
+        },
+        assistantActionExecutionResultSchema
       ),
   },
 };
