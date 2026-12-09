@@ -10,8 +10,8 @@ import {
 
 import { Logo } from "@/components/logo";
 import { UpgradePlanCard } from "@/components/layout/upgrade-plan-card";
+import { useLivePrimaryNavigation } from "@/components/layout/use-shell-badges";
 import {
-  primaryNavigation,
   secondaryNavigation,
   type NavigationItem,
 } from "@/lib/navigation";
@@ -69,6 +69,7 @@ function SidebarLink({
 
 export function AppSidebar({ collapsed, onCollapsedChange }: AppSidebarProps) {
   const pathname = usePathname();
+  const livePrimaryNavigation = useLivePrimaryNavigation();
 
   return (
     <aside
@@ -101,7 +102,7 @@ export function AppSidebar({ collapsed, onCollapsedChange }: AppSidebarProps) {
           </p>
         ) : null}
         <nav className="space-y-1" aria-label="Primary navigation">
-          {primaryNavigation.map((item) => (
+          {livePrimaryNavigation.map((item) => (
             <SidebarLink collapsed={collapsed} item={item} pathname={pathname} key={item.href} />
           ))}
         </nav>

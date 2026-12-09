@@ -1,14 +1,21 @@
 import { z } from "zod";
 import type {
+  AnalyticsGranularity,
   Business,
   CurrencyCode,
   Customer,
   CustomerLedgerEntry,
+  DeliveryChannel,
+  DeliveryStatus,
   Invoice,
   InvoiceDeliveryStatus,
   InvoiceStatus,
+  Notification,
+  NotificationCategory,
+  NotificationType,
   Order,
   OrderStatus,
+  OutboxStatus,
   Payment,
   PaymentAllocation,
   PaymentMethod,
@@ -438,6 +445,365 @@ export const paymentReminderListResponseSchema = z.object({
   nextCursor: z.string().nullable().optional(),
 });
 
+export const stockStatusSchema = z.enum(["in_stock", "low_stock", "out_of_stock"]);
+export const analyticsGranularitySchema = z.enum(["day", "week", "month"]);
+
+export const analyticsPeriodSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  previousFrom: z.string(),
+  previousTo: z.string(),
+  days: z.number().int(),
+});
+
+export const analyticsTrendPointSchema = z.object({
+  label: z.string(),
+  bucketStart: z.string(),
+  valueMinor: z.number(),
+  previousValueMinor: z.number(),
+  collectedMinor: z.number(),
+  outstandingMinor: z.number(),
+  orderCount: z.number().int(),
+  invoiceCount: z.number().int(),
+});
+
+export const rankedProductSchema = z.object({
+  productId: z.string().min(1),
+  name: z.string(),
+  sku: z.string(),
+  category: z.string(),
+  salesMinor: z.number(),
+  unitsSold: z.number().int(),
+  availableStock: z.number().int(),
+  reorderLevel: z.number().int(),
+  stockStatus: stockStatusSchema,
+});
+
+export const rankedCustomerSchema = z.object({
+  customerId: z.string().min(1),
+  name: z.string(),
+  phone: z.string().nullable().optional(),
+  email: z.string().nullable().optional(),
+  totalBilledMinor: z.number(),
+  totalPaidMinor: z.number(),
+  outstandingMinor: z.number(),
+  overdueMinor: z.number(),
+  orderCount: z.number().int(),
+  invoiceCount: z.number().int(),
+  lastTransactionAt: z.string().nullable().optional(),
+  status: z.string(),
+});
+
+export const paymentMethodTotalSchema = z.object({
+  method: z.string(),
+  amountMinor: z.number(),
+  count: z.number().int(),
+});
+
+export const recentOrderSummarySchema = z.object({
+  id: z.string().min(1),
+  orderNumber: z.string(),
+  customerId: z.string().min(1),
+  customerName: z.string().nullable().optional(),
+  totalMinor: z.number(),
+  currency: z.string().default("INR"),
+  status: z.string(),
+  paymentStatus: z.string(),
+  orderDate: z.string(),
+});
+
+export const lowStockProductSchema = z.object({
+  productId: z.string().min(1),
+  name: z.string(),
+  sku: z.string(),
+  category: z.string(),
+  unit: z.string(),
+  onHand: z.number().int(),
+  reserved: z.number().int(),
+  available: z.number().int(),
+  reorderLevel: z.number().int(),
+  stockStatus: stockStatusSchema,
+});
+
+export const outstandingInvoiceSchema = z.object({
+  id: z.string().min(1),
+  invoiceNumber: z.string(),
+  customerId: z.string().min(1),
+  customerName: z.string().nullable().optional(),
+  dueDate: z.string(),
+  totalMinor: z.number(),
+  amountPaidMinor: z.number(),
+  balanceDueMinor: z.number(),
+  currency: z.string().default("INR"),
+  status: z.string(),
+});
+
+export const dashboardSummarySchema = z.object({
+  businessId: z.string().min(1),
+  currency: z.string().default("INR"),
+  timezone: z.string().default("Asia/Kolkata"),
+  period: analyticsPeriodSchema,
+  todaySalesMinor: z.number(),
+  yesterdaySalesMinor: z.number(),
+  todaySalesGrowthPercent: z.number(),
+  grossSalesMinor: z.number(),
+  previousGrossSalesMinor: z.number(),
+  salesGrowthPercent: z.number(),
+  collectedMinor: z.number(),
+  previousCollectedMinor: z.number(),
+  collectedGrowthPercent: z.number(),
+  outstandingMinor: z.number(),
+  overdueMinor: z.number(),
+  overdueInvoiceCount: z.number().int(),
+  totalOrders: z.number().int(),
+  pendingOrders: z.number().int(),
+  completedOrders: z.number().int(),
+  totalInvoices: z.number().int(),
+  averageOrderValueMinor: z.number(),
+  totalCustomers: z.number().int(),
+  newCustomers: z.number().int(),
+  returningCustomers: z.number().int(),
+  inventoryCostValueMinor: z.number(),
+  inventoryRetailValueMinor: z.number(),
+  lowStockCount: z.number().int(),
+  outOfStockCount: z.number().int(),
+  stockAlertCount: z.number().int(),
+  revenueTrend: z.array(analyticsTrendPointSchema).default([]),
+  topProducts: z.array(rankedProductSchema).default([]),
+  topCustomers: z.array(rankedCustomerSchema).default([]),
+  paymentMethodTotals: z.array(paymentMethodTotalSchema).default([]),
+  recentOrders: z.array(recentOrderSummarySchema).default([]),
+  lowStockProducts: z.array(lowStockProductSchema).default([]),
+  outstandingInvoices: z.array(outstandingInvoiceSchema).default([]),
+  insights: z.array(z.string()).default([]),
+});
+
+export const categorySalesItemSchema = z.object({
+  category: z.string(),
+  salesMinor: z.number(),
+  unitsSold: z.number().int(),
+  sharePercent: z.number(),
+});
+
+export const salesAnalyticsSchema = z.object({
+  businessId: z.string().min(1),
+  currency: z.string().default("INR"),
+  timezone: z.string().default("Asia/Kolkata"),
+  granularity: analyticsGranularitySchema,
+  period: analyticsPeriodSchema,
+  grossSalesMinor: z.number(),
+  previousGrossSalesMinor: z.number(),
+  salesGrowthPercent: z.number(),
+  collectedMinor: z.number(),
+  previousCollectedMinor: z.number(),
+  outstandingMinor: z.number(),
+  overdueMinor: z.number(),
+  totalOrders: z.number().int(),
+  totalInvoices: z.number().int(),
+  averageOrderValueMinor: z.number(),
+  collectionRatePercent: z.number(),
+  trend: z.array(analyticsTrendPointSchema).default([]),
+  categoryBreakdown: z.array(categorySalesItemSchema).default([]),
+  topProducts: z.array(rankedProductSchema).default([]),
+  paymentMethods: z.array(paymentMethodTotalSchema).default([]),
+});
+
+export const categoryInventoryItemSchema = z.object({
+  category: z.string(),
+  productCount: z.number().int(),
+  onHand: z.number().int(),
+  available: z.number().int(),
+  costValueMinor: z.number(),
+  retailValueMinor: z.number(),
+  lowStockCount: z.number().int(),
+  outOfStockCount: z.number().int(),
+});
+
+export const inventoryVelocityItemSchema = z.object({
+  productId: z.string().min(1),
+  name: z.string(),
+  sku: z.string(),
+  category: z.string(),
+  unit: z.string(),
+  onHand: z.number().int(),
+  reserved: z.number().int(),
+  available: z.number().int(),
+  reorderLevel: z.number().int(),
+  costPriceMinor: z.number(),
+  salePriceMinor: z.number(),
+  unitsSold: z.number().int(),
+  weeklyVelocity: z.number(),
+  suggestedReorderQty: z.number().int(),
+  stockStatus: stockStatusSchema,
+});
+
+export const inventoryAnalyticsSchema = z.object({
+  businessId: z.string().min(1),
+  currency: z.string().default("INR"),
+  period: analyticsPeriodSchema,
+  totalProducts: z.number().int(),
+  healthyStockCount: z.number().int(),
+  lowStockCount: z.number().int(),
+  outOfStockCount: z.number().int(),
+  fastMovingCount: z.number().int(),
+  totalOnHand: z.number().int(),
+  totalReserved: z.number().int(),
+  totalAvailable: z.number().int(),
+  costValueMinor: z.number(),
+  retailValueMinor: z.number(),
+  byCategory: z.array(categoryInventoryItemSchema).default([]),
+  items: z.array(inventoryVelocityItemSchema).default([]),
+});
+
+export const customerAcquisitionPointSchema = z.object({
+  label: z.string(),
+  bucketStart: z.string(),
+  newCustomers: z.number().int(),
+  returningCustomers: z.number().int(),
+});
+
+export const customerAnalyticsSchema = z.object({
+  businessId: z.string().min(1),
+  currency: z.string().default("INR"),
+  timezone: z.string().default("Asia/Kolkata"),
+  period: analyticsPeriodSchema,
+  totalCustomers: z.number().int(),
+  activeCustomers: z.number().int(),
+  newCustomers: z.number().int(),
+  returningCustomers: z.number().int(),
+  totalBilledMinor: z.number(),
+  totalPaidMinor: z.number(),
+  outstandingMinor: z.number(),
+  overdueMinor: z.number(),
+  unallocatedCreditMinor: z.number(),
+  acquisitionTrend: z.array(customerAcquisitionPointSchema).default([]),
+  topCustomers: z.array(rankedCustomerSchema).default([]),
+});
+
+export const notificationTypeSchema = z.enum([
+  "low_stock_alert",
+  "payment_received",
+  "payment_overdue",
+  "invoice_viewed",
+  "order_updated",
+  "subscription_alert",
+  "team_activity",
+  "ai_recommendation",
+]);
+
+export const notificationCategorySchema = z.enum([
+  "inventory",
+  "payments",
+  "orders",
+  "system",
+]);
+
+export const backendNotificationSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  type: notificationTypeSchema,
+  category: notificationCategorySchema,
+  title: z.string(),
+  description: z.string(),
+  href: z.string().nullable().optional(),
+  entityType: z.string().nullable().optional(),
+  entityId: z.string().nullable().optional(),
+  isRead: z.boolean(),
+  readAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
+export const notificationListResponseSchema = z.object({
+  notifications: z.array(backendNotificationSchema).default([]),
+  unreadCount: z.number().int().default(0),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const markAllNotificationsReadResponseSchema = z.object({
+  updatedCount: z.number().int(),
+});
+
+export const dismissNotificationResponseSchema = z.object({
+  message: z.string(),
+});
+
+export const deliveryChannelSchema = z.enum(["email", "whatsapp", "sms"]);
+export const deliveryStatusSchema = z.enum([
+  "pending",
+  "sent",
+  "delivered",
+  "failed",
+  "suppressed",
+]);
+export const outboxStatusSchema = z.enum([
+  "pending",
+  "processing",
+  "processed",
+  "dead_letter",
+]);
+
+export const notificationPreferencesSchema = z.object({
+  businessId: z.string().min(1),
+  emailEnabled: z.boolean(),
+  smsEnabled: z.boolean(),
+  whatsappEnabled: z.boolean(),
+  paymentRemindersEnabled: z.boolean(),
+  stockAlertsEnabled: z.boolean(),
+  orderUpdatesEnabled: z.boolean(),
+  weeklySummaryEnabled: z.boolean(),
+  notificationEmail: z.string().nullable(),
+  whatsappPhone: z.string().nullable(),
+  smsPhone: z.string().nullable(),
+  whatsappOptedIn: z.boolean(),
+  whatsappOptedInAt: z.string().nullable().optional(),
+  updatedAt: z.string(),
+});
+
+export const notificationDeliverySchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  outboxEventId: z.string().nullable().optional(),
+  sourceType: z.string(),
+  sourceId: z.string().nullable().optional(),
+  channel: deliveryChannelSchema,
+  template: z.string(),
+  destinationMasked: z.string(),
+  consentSource: z.string(),
+  status: deliveryStatusSchema,
+  provider: z.string(),
+  providerMessageId: z.string().nullable().optional(),
+  attempts: z.number().int(),
+  lastError: z.string().nullable().optional(),
+  sentAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const notificationDeliveryListResponseSchema = z.object({
+  deliveries: z.array(notificationDeliverySchema).default([]),
+  nextCursor: z.string().nullable().optional(),
+});
+
+export const outboxEventSummarySchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  aggregateType: z.string(),
+  aggregateId: z.string(),
+  eventType: z.string(),
+  status: outboxStatusSchema,
+  attempts: z.number().int(),
+  lastError: z.string().nullable().optional(),
+  availableAt: z.string(),
+  lockedAt: z.string().nullable().optional(),
+  processedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
+export const outboxEventListResponseSchema = z.object({
+  events: z.array(outboxEventSummarySchema).default([]),
+  nextCursor: z.string().nullable().optional(),
+});
+
 export type BackendUser = z.infer<typeof backendUserSchema>;
 export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
@@ -465,6 +831,39 @@ export type BackendPayment = z.infer<typeof backendPaymentSchema>;
 export type PaymentListResponse = z.infer<typeof paymentListResponseSchema>;
 export type BackendPaymentReminder = z.infer<typeof backendPaymentReminderSchema>;
 export type PaymentReminderListResponse = z.infer<typeof paymentReminderListResponseSchema>;
+export type AnalyticsPeriod = z.infer<typeof analyticsPeriodSchema>;
+export type AnalyticsTrendPoint = z.infer<typeof analyticsTrendPointSchema>;
+export type RankedProduct = z.infer<typeof rankedProductSchema>;
+export type RankedCustomer = z.infer<typeof rankedCustomerSchema>;
+export type PaymentMethodTotal = z.infer<typeof paymentMethodTotalSchema>;
+export type RecentOrderSummary = z.infer<typeof recentOrderSummarySchema>;
+export type LowStockProduct = z.infer<typeof lowStockProductSchema>;
+export type OutstandingInvoice = z.infer<typeof outstandingInvoiceSchema>;
+export type DashboardSummaryData = z.infer<typeof dashboardSummarySchema>;
+export type CategorySalesItem = z.infer<typeof categorySalesItemSchema>;
+export type SalesAnalyticsData = z.infer<typeof salesAnalyticsSchema>;
+export type CategoryInventoryItem = z.infer<typeof categoryInventoryItemSchema>;
+export type InventoryVelocityItem = z.infer<typeof inventoryVelocityItemSchema>;
+export type InventoryAnalyticsData = z.infer<typeof inventoryAnalyticsSchema>;
+export type CustomerAcquisitionPoint = z.infer<typeof customerAcquisitionPointSchema>;
+export type CustomerAnalyticsData = z.infer<typeof customerAnalyticsSchema>;
+export type BackendNotification = z.infer<typeof backendNotificationSchema>;
+export type NotificationListResponse = z.infer<typeof notificationListResponseSchema>;
+export type MarkAllNotificationsReadResponse = z.infer<
+  typeof markAllNotificationsReadResponseSchema
+>;
+export type DismissNotificationResponse = z.infer<
+  typeof dismissNotificationResponseSchema
+>;
+export type NotificationPreferencesData = z.infer<
+  typeof notificationPreferencesSchema
+>;
+export type NotificationDeliveryData = z.infer<typeof notificationDeliverySchema>;
+export type NotificationDeliveryListResponse = z.infer<
+  typeof notificationDeliveryListResponseSchema
+>;
+export type OutboxEventData = z.infer<typeof outboxEventSummarySchema>;
+export type OutboxEventListResponse = z.infer<typeof outboxEventListResponseSchema>;
 
 /** Authentication results deliberately never contain browser-readable tokens. */
 export interface AuthResponseData {
@@ -634,6 +1033,54 @@ export interface CreatePaymentReminderInput {
   channel: ReminderChannel;
   scheduledFor?: string;
   message?: string;
+}
+
+export interface DateRangeAnalyticsQuery {
+  from?: string;
+  to?: string;
+}
+
+export interface SalesAnalyticsQuery extends DateRangeAnalyticsQuery {
+  granularity?: AnalyticsGranularity;
+}
+
+export interface RankedAnalyticsQuery extends DateRangeAnalyticsQuery {
+  limit?: number;
+}
+
+export interface ListNotificationsQuery {
+  category?: NotificationCategory;
+  unreadOnly?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface UpdateNotificationPreferencesInput {
+  emailEnabled?: boolean;
+  smsEnabled?: boolean;
+  whatsappEnabled?: boolean;
+  paymentRemindersEnabled?: boolean;
+  stockAlertsEnabled?: boolean;
+  orderUpdatesEnabled?: boolean;
+  weeklySummaryEnabled?: boolean;
+  notificationEmail?: string | null;
+  whatsappPhone?: string | null;
+  smsPhone?: string | null;
+  whatsappOptedIn?: boolean;
+}
+
+export interface ListDeliveriesQuery {
+  channel?: DeliveryChannel;
+  status?: DeliveryStatus;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ListOutboxEventsQuery {
+  status?: OutboxStatus;
+  eventType?: string;
+  limit?: number;
+  cursor?: string;
 }
 
 export type PaymentMutationOptions = OrderMutationOptions;
@@ -907,6 +1354,23 @@ export function toFrontendBusiness(backend: BusinessData, ownerId = ""): Busines
     },
     createdAt: backend.createdAt,
     updatedAt: backend.updatedAt,
+  };
+}
+
+export function toFrontendNotification(backend: BackendNotification): Notification {
+  return {
+    id: backend.id,
+    businessId: backend.businessId,
+    type: backend.type as NotificationType,
+    category: backend.category as NotificationCategory,
+    title: backend.title,
+    description: backend.description,
+    href: backend.href ?? undefined,
+    entityType: backend.entityType ?? undefined,
+    entityId: backend.entityId ?? undefined,
+    isRead: backend.isRead,
+    readAt: backend.readAt ?? null,
+    createdAt: backend.createdAt,
   };
 }
 
@@ -1704,6 +2168,190 @@ export const apiClient = {
           headers: buildOrderMutationHeaders(options),
         },
         backendPaymentReminderSchema
+      ),
+  },
+  dashboard: {
+    summary: (
+      businessId: string,
+      query?: DateRangeAnalyticsQuery
+    ): Promise<DashboardSummaryData> => {
+      const search = new URLSearchParams();
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/dashboard/summary${qs ? `?${qs}` : ""}`,
+        {},
+        dashboardSummarySchema
+      );
+    },
+    sales: (
+      businessId: string,
+      query?: SalesAnalyticsQuery
+    ): Promise<SalesAnalyticsData> => {
+      const search = new URLSearchParams();
+      if (query?.granularity) search.set("granularity", query.granularity);
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/dashboard/sales${qs ? `?${qs}` : ""}`,
+        {},
+        salesAnalyticsSchema
+      );
+    },
+    inventory: (
+      businessId: string,
+      query?: RankedAnalyticsQuery
+    ): Promise<InventoryAnalyticsData> => {
+      const search = new URLSearchParams();
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      if (query?.limit) search.set("limit", String(query.limit));
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/dashboard/inventory${qs ? `?${qs}` : ""}`,
+        {},
+        inventoryAnalyticsSchema
+      );
+    },
+    customers: (
+      businessId: string,
+      query?: RankedAnalyticsQuery
+    ): Promise<CustomerAnalyticsData> => {
+      const search = new URLSearchParams();
+      if (query?.from) search.set("from", query.from);
+      if (query?.to) search.set("to", query.to);
+      if (query?.limit) search.set("limit", String(query.limit));
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/dashboard/customers${qs ? `?${qs}` : ""}`,
+        {},
+        customerAnalyticsSchema
+      );
+    },
+  },
+  notifications: {
+    list: (
+      businessId: string,
+      query?: ListNotificationsQuery
+    ): Promise<NotificationListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.category) search.set("category", query.category);
+      if (typeof query?.unreadOnly === "boolean") {
+        search.set("unreadOnly", String(query.unreadOnly));
+      }
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notifications${qs ? `?${qs}` : ""}`,
+        {},
+        notificationListResponseSchema
+      );
+    },
+    updateReadState: (
+      businessId: string,
+      notificationId: string,
+      isRead: boolean
+    ): Promise<BackendNotification> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notifications/${encodeURIComponent(notificationId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ isRead }),
+        },
+        backendNotificationSchema
+      ),
+    markAllRead: (
+      businessId: string,
+      category?: NotificationCategory
+    ): Promise<MarkAllNotificationsReadResponse> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notifications/read-all`,
+        {
+          method: "POST",
+          body: JSON.stringify(category ? { category } : {}),
+        },
+        markAllNotificationsReadResponseSchema
+      ),
+    dismiss: (
+      businessId: string,
+      notificationId: string
+    ): Promise<DismissNotificationResponse> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notifications/${encodeURIComponent(notificationId)}`,
+        {
+          method: "DELETE",
+        },
+        dismissNotificationResponseSchema
+      ),
+  },
+  notificationPreferences: {
+    get: (businessId: string): Promise<NotificationPreferencesData> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notification-preferences`,
+        {},
+        notificationPreferencesSchema
+      ),
+    update: (
+      businessId: string,
+      data: UpdateNotificationPreferencesInput
+    ): Promise<NotificationPreferencesData> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notification-preferences`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(data),
+        },
+        notificationPreferencesSchema
+      ),
+  },
+  notificationDeliveries: {
+    list: (
+      businessId: string,
+      query?: ListDeliveriesQuery
+    ): Promise<NotificationDeliveryListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.channel) search.set("channel", query.channel);
+      if (query?.status) search.set("status", query.status);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/notification-deliveries${qs ? `?${qs}` : ""}`,
+        {},
+        notificationDeliveryListResponseSchema
+      );
+    },
+  },
+  outbox: {
+    list: (
+      businessId: string,
+      query?: ListOutboxEventsQuery
+    ): Promise<OutboxEventListResponse> => {
+      const search = new URLSearchParams();
+      if (query?.status) search.set("status", query.status);
+      if (query?.eventType) search.set("eventType", query.eventType);
+      if (query?.limit) search.set("limit", String(query.limit));
+      if (query?.cursor) search.set("cursor", query.cursor);
+      const qs = search.toString();
+      return request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/outbox-events${qs ? `?${qs}` : ""}`,
+        {},
+        outboxEventListResponseSchema
+      );
+    },
+    replay: (
+      businessId: string,
+      eventId: string
+    ): Promise<OutboxEventData> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/outbox-events/${encodeURIComponent(eventId)}/replay`,
+        {
+          method: "POST",
+        },
+        outboxEventSummarySchema
       ),
   },
 };

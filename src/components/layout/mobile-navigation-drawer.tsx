@@ -6,7 +6,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { Logo } from "@/components/logo";
-import { primaryNavigation, secondaryNavigation } from "@/lib/navigation";
+import { useLivePrimaryNavigation } from "@/components/layout/use-shell-badges";
+import { secondaryNavigation } from "@/lib/navigation";
+import { useAuthStore } from "@/lib/stores/auth-store";
 
 type MobileNavigationDrawerProps = {
   open: boolean;
@@ -17,7 +19,9 @@ const bottomNavRoutes = new Set(["/dashboard", "/customers", "/ai-assistant"]);
 
 export function MobileNavigationDrawer({ open, onOpenChange }: MobileNavigationDrawerProps) {
   const pathname = usePathname();
-  const drawerItems = primaryNavigation.filter((item) => !bottomNavRoutes.has(item.href));
+  const activeBusiness = useAuthStore((s) => s.activeBusiness);
+  const livePrimaryNavigation = useLivePrimaryNavigation();
+  const drawerItems = livePrimaryNavigation.filter((item) => !bottomNavRoutes.has(item.href));
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -48,7 +52,7 @@ export function MobileNavigationDrawer({ open, onOpenChange }: MobileNavigationD
               <Building2 className="size-4" aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">Sharma Mobile & Electronics</span>
+              <span className="block truncate text-sm font-semibold">{activeBusiness?.businessName || "Select business"}</span>
               <span className="mt-0.5 block text-xs text-muted-foreground">Business workspace</span>
             </span>
             <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />

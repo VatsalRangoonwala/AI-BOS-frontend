@@ -54,6 +54,9 @@ export async function invalidateInvoiceQueries(
     queryClient.invalidateQueries({ queryKey: ["customer", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["customer-ledger", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["orders", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["dashboard", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["analytics", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["notifications", businessId] }),
   ];
   if (invoiceId) {
     tasks.push(queryClient.invalidateQueries({ queryKey: ["invoice", businessId, invoiceId] }));

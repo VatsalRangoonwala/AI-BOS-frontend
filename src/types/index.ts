@@ -407,6 +407,16 @@ export interface PaymentReminder {
   updatedAt?: ISODateString;
 }
 
+export type DeliveryChannel = "email" | "whatsapp" | "sms";
+export type DeliveryStatus =
+  | "pending"
+  | "sent"
+  | "delivered"
+  | "failed"
+  | "suppressed";
+export type OutboxStatus = "pending" | "processing" | "processed" | "dead_letter";
+export type AnalyticsGranularity = "day" | "week" | "month";
+
 export interface Notification {
   id: string;
   businessId: string;
@@ -415,9 +425,62 @@ export interface Notification {
   title: string;
   description: string;
   href?: string;
+  entityType?: string;
   entityId?: string;
   isRead: boolean;
   readAt: ISODateString | null;
+  createdAt: ISODateString;
+}
+
+export interface NotificationPreferences {
+  businessId: string;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  whatsappEnabled: boolean;
+  paymentRemindersEnabled: boolean;
+  stockAlertsEnabled: boolean;
+  orderUpdatesEnabled: boolean;
+  weeklySummaryEnabled: boolean;
+  notificationEmail: string | null;
+  whatsappPhone: string | null;
+  smsPhone: string | null;
+  whatsappOptedIn: boolean;
+  whatsappOptedInAt: ISODateString | null;
+  updatedAt: ISODateString;
+}
+
+export interface NotificationDelivery {
+  id: string;
+  businessId: string;
+  outboxEventId: string | null;
+  sourceType: string;
+  sourceId: string | null;
+  channel: DeliveryChannel;
+  template: string;
+  destinationMasked: string;
+  consentSource: string;
+  status: DeliveryStatus;
+  provider: string;
+  providerMessageId: string | null;
+  attempts: number;
+  lastError: string | null;
+  sentAt: ISODateString | null;
+  createdAt: ISODateString;
+  updatedAt: ISODateString;
+}
+
+export interface OutboxEventSummary {
+  id: string;
+  businessId: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  status: OutboxStatus;
+  attempts: number;
+  lastError: string | null;
+  availableAt: ISODateString;
+  lockedAt: ISODateString | null;
+  processedAt: ISODateString | null;
   createdAt: ISODateString;
 }
 

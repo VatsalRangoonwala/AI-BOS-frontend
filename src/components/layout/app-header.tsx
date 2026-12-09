@@ -1,6 +1,7 @@
 "use client";
 
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   Building2,
@@ -19,7 +20,8 @@ import { useEffect, useRef } from "react";
 
 import { Logo } from "@/components/logo";
 import { GlobalSearch as ConnectedGlobalSearch } from "@/components/layout/global-search";
-import { navigationCounts } from "@/lib/navigation";
+import { useShellCounts } from "@/components/layout/use-shell-badges";
+import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
 
 type AppHeaderProps = {
@@ -98,17 +100,53 @@ export function BusinessSwitcher() {
   );
 }
 
+function notificationToneDot(type: string, isRead: boolean): string {
+  if (isRead) return "bg-border-strong";
+  if (type === "payment_overdue") return "bg-danger";
+  if (type === "low_stock_alert") return "bg-warning";
+  return "bg-primary";
+}
+
+function safeBellHref(href?: string): string {
+  return href && href.startsWith("/") && !href.startsWith("//")
+    ? href
+    : "/notifications";
+}
+
 export function NotificationMenu() {
+  const queryClient = useQueryClient();
+  const {
+    activeBusinessId,
+    unreadNotifications,
+    recentNotifications,
+    isNotificationsLoading,
+    isNotificationsError,
+  } = useShellCounts();
+
+  const handleOpenNotification = (id: string, isRead: boolean) => {
+    if (!activeBusinessId || isRead) return;
+    void apiClient.notifications
+      .updateReadState(activeBusinessId, id, true)
+      .then(() =>
+        queryClient.invalidateQueries({
+          queryKey: ["notifications", activeBusinessId],
+        })
+      )
+      .catch(() => {
+        // Non-blocking background mark-read on navigation
+      });
+  };
+
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <button
           type="button"
           className="relative grid size-11 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
-          aria-label={`Open notifications, ${navigationCounts.unreadNotifications} unread`}
+          aria-label={`Open notifications, ${unreadNotifications} unread`}
         >
           <Bell className="size-5" aria-hidden="true" />
-          {navigationCounts.unreadNotifications > 0 ? (
+          {unreadNotifications > 0 ? (
             <span className="absolute right-2.5 top-2.5 size-2 rounded-full bg-danger ring-2 ring-card" aria-hidden="true" />
           ) : null}
         </button>
@@ -118,30 +156,37 @@ export function NotificationMenu() {
           <div className="flex items-center justify-between px-3 py-2">
             <DropdownMenu.Label className="text-sm font-semibold">Notifications</DropdownMenu.Label>
             <span className="rounded-full bg-primary-soft px-2 py-1 text-[0.68rem] font-semibold text-primary">
-              {navigationCounts.unreadNotifications} unread
+              {unreadNotifications} unread
             </span>
           </div>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item asChild className={`${dropdownItemClass} items-start py-2.5`}>
-            <Link href="/inventory/low-stock">
-              <span className="mt-0.5 size-2 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-              <span>
-                <span className="block font-medium">Low-stock items need attention</span>
-                <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                  {navigationCounts.lowStockAlerts} products are at or below their reorder level.
-                </span>
-              </span>
-            </Link>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item asChild className={`${dropdownItemClass} items-start py-2.5`}>
-            <Link href="/payments/outstanding">
-              <span className="mt-0.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden="true" />
-              <span>
-                <span className="block font-medium">Payment follow-up is due</span>
-                <span className="mt-1 block text-xs leading-5 text-muted-foreground">Invoice SME-1038 is overdue for Amit Patel.</span>
-              </span>
-            </Link>
-          </DropdownMenu.Item>
+          {isNotificationsLoading ? (
+            <div className="px-3 py-4 text-xs text-muted-foreground">Loading notifications...</div>
+          ) : isNotificationsError ? (
+            <div className="px-3 py-4 text-xs text-muted-foreground">Unable to preview alerts right now.</div>
+          ) : recentNotifications.length === 0 ? (
+            <div className="px-3 py-4 text-xs text-muted-foreground">You are caught up — no recent notifications.</div>
+          ) : (
+            recentNotifications.map((item) => (
+              <DropdownMenu.Item asChild key={item.id} className={`${dropdownItemClass} items-start py-2.5`}>
+                <Link
+                  href={safeBellHref(item.href)}
+                  onClick={() => handleOpenNotification(item.id, item.isRead)}
+                >
+                  <span
+                    className={`mt-1.5 size-2 shrink-0 rounded-full ${notificationToneDot(item.type, item.isRead)}`}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{item.title}</span>
+                    <span className="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">
+                      {item.description}
+                    </span>
+                  </span>
+                </Link>
+              </DropdownMenu.Item>
+            ))
+          )}
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item asChild className={dropdownItemClass}>
             <Link href="/notifications" className="justify-center font-semibold text-primary">

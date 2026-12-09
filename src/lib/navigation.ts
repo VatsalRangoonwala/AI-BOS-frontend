@@ -16,10 +16,6 @@ import {
   Users,
 } from "lucide-react";
 
-import { orders } from "@/lib/mock-data/commerce";
-import { notifications } from "@/lib/mock-data/insights";
-import { products } from "@/lib/mock-data/products";
-
 export type NavigationItem = {
   label: string;
   href: string;
@@ -32,28 +28,22 @@ export type NavigationItem = {
 export const activeOrderStatuses = ["pending", "confirmed", "processing"] as const;
 
 export const navigationCounts = {
-  lowStockAlerts: products.filter((product) => product.stockStatus !== "in_stock").length,
-  activeOrders: orders.filter((order) =>
-    (activeOrderStatuses as readonly string[]).includes(order.status),
-  ).length,
-  unreadNotifications: notifications.filter((notification) => !notification.isRead).length,
+  lowStockAlerts: 0,
+  activeOrders: 0,
+  unreadNotifications: 0,
 } as const;
-
-function badgeFor(count: number) {
-  return count > 0 ? String(count) : undefined;
-}
 
 export const primaryNavigation: NavigationItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "AI Assistant", href: "/ai-assistant", icon: Sparkles },
   { label: "Customers", href: "/customers", icon: Users },
   { label: "Products", href: "/products", icon: Package },
-  { label: "Inventory", href: "/inventory", icon: Boxes, badge: badgeFor(navigationCounts.lowStockAlerts) },
+  { label: "Inventory", href: "/inventory", icon: Boxes },
   { label: "Invoices", href: "/invoices", icon: FileText },
-  { label: "Orders", href: "/orders", icon: ShoppingBag, badge: badgeFor(navigationCounts.activeOrders) },
+  { label: "Orders", href: "/orders", icon: ShoppingBag },
   { label: "Payments", href: "/payments", icon: ReceiptIndianRupee },
   { label: "Analytics", href: "/analytics", icon: BarChart3 },
-  { label: "Notifications", href: "/notifications", icon: Bell, badge: badgeFor(navigationCounts.unreadNotifications) },
+  { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Subscription", href: "/subscription", icon: CreditCard },
   { label: "Settings", href: "/settings/profile", icon: Settings },
 ];

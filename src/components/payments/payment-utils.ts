@@ -115,6 +115,9 @@ export async function invalidatePaymentQueries(
     queryClient.invalidateQueries({ queryKey: ["customers", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["customer", businessId] }),
     queryClient.invalidateQueries({ queryKey: ["customer-ledger", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["dashboard", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["analytics", businessId] }),
+    queryClient.invalidateQueries({ queryKey: ["notifications", businessId] }),
   ];
 
   if (scope?.paymentId) {
