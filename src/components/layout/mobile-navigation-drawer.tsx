@@ -7,8 +7,10 @@ import { usePathname } from "next/navigation";
 
 import { Logo } from "@/components/logo";
 import { useLivePrimaryNavigation } from "@/components/layout/use-shell-badges";
+import { useSubscriptionSummaryQuery } from "@/components/subscription/use-subscription";
 import { secondaryNavigation } from "@/lib/navigation";
 import { useAuthStore } from "@/lib/stores/auth-store";
+import { nextUpgradePlanKey } from "@/lib/subscription-helpers";
 
 type MobileNavigationDrawerProps = {
   open: boolean;
@@ -21,6 +23,8 @@ export function MobileNavigationDrawer({ open, onOpenChange }: MobileNavigationD
   const pathname = usePathname();
   const activeBusiness = useAuthStore((s) => s.activeBusiness);
   const livePrimaryNavigation = useLivePrimaryNavigation();
+  const summaryQuery = useSubscriptionSummaryQuery();
+  const nextPlan = nextUpgradePlanKey(summaryQuery.data?.effectivePlanKey);
   const drawerItems = livePrimaryNavigation.filter((item) => !bottomNavRoutes.has(item.href));
 
   return (
@@ -107,11 +111,15 @@ export function MobileNavigationDrawer({ open, onOpenChange }: MobileNavigationD
 
           <Dialog.Close asChild>
             <Link
-              href="/subscription/plans"
+              href={nextPlan ? "/subscription/plans" : "/subscription"}
               className="mt-4 flex min-h-12 items-center gap-3 rounded-2xl bg-primary-soft px-3.5 text-sm font-semibold text-primary"
             >
               <Sparkles className="size-5" aria-hidden="true" />
-              Upgrade to Premium
+              {nextPlan === "pro"
+                ? "Upgrade to Pro"
+                : nextPlan === "premium"
+                  ? "Upgrade to Premium"
+                  : "Manage Premium plan"}
               <ChevronRight className="ml-auto size-4" aria-hidden="true" />
             </Link>
           </Dialog.Close>

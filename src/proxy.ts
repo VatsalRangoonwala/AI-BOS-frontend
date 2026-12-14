@@ -37,7 +37,10 @@ function securityHeaders(response: NextResponse) {
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
-  response.headers.set("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=()");
+  response.headers.set(
+    "Permissions-Policy",
+    'camera=(), geolocation=(), microphone=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com")'
+  );
   response.headers.set("Cross-Origin-Opener-Policy", "same-origin");
   response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
   return response;
@@ -47,10 +50,12 @@ function cspHeader(nonce: string): string {
   const isDevelopment = process.env.NODE_ENV === "development";
   return `
     default-src 'self';
-    script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDevelopment ? " 'unsafe-eval'" : ""};
+    script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://checkout.razorpay.com${isDevelopment ? " 'unsafe-eval'" : ""};
     style-src 'self' 'unsafe-inline';
-    img-src 'self' blob: data:;
+    img-src 'self' blob: data: https://cdn.razorpay.com https://checkout.razorpay.com;
     font-src 'self';
+    connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com https://checkout.razorpay.com;
+    frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com;
     object-src 'none';
     base-uri 'self';
     form-action 'self';

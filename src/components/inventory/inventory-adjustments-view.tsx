@@ -1,28 +1,24 @@
 "use client";
 
-import { SlidersHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw, SlidersHorizontal } from "lucide-react";
 
-import { DataExplorer, type DataColumn } from "@/components/shared";
-import { Button, Card, CardContent } from "@/components/ui";
-import { inventoryAdjustments, products } from "@/lib/mock-data";
-import type { InventoryAdjustment } from "@/types";
+import { useBusinessProductsQuery } from "@/components/products/product-catalogue";
+import { DataExplorer, type DataColumn, type DataRow } from "@/components/shared";
+import { Button, Card, CardContent, ErrorState, Skeleton } from "@/components/ui";
+import { ApiError, apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
+import { StockAdjustmentDialog } from "./stock-adjustment-dialog";
 
-import {
-  StockAdjustmentDialog,
-  type StockAdjustmentDraft,
-} from "./stock-adjustment-dialog";
-
-const productById = new Map(products.map((product) => [product.id, product]));
-
-const typeLabels: Record<InventoryAdjustment["type"], string> = {
-  opening_stock: "Opening stock",
-  purchase: "Purchase",
+const typeLabels: Record<string, string> = {
+  initial: "Opening stock",
+  received: "Received",
   sale: "Sale",
-  customer_return: "Customer return",
-  supplier_return: "Supplier return",
-  damage: "Damage",
-  correction: "Correction",
+  returned: "Return",
+  damage: "Damaged",
+  damaged: "Damaged",
+  transfer: "Transfer",
+  adjustment: "Adjustment",
 };
 
 const columns: DataColumn[] = [
@@ -30,52 +26,45 @@ const columns: DataColumn[] = [
   { key: "date", label: "Date", format: "date", priority: "secondary" },
   { key: "type", label: "Movement" },
   { key: "change", label: "Change", align: "right" },
-  { key: "newQuantity", label: "After", format: "number", align: "right" },
-  { key: "reason", label: "Reason" },
-  { key: "changedBy", label: "Changed by" },
+  { key: "source", label: "Source" },
+  { key: "notes", label: "Notes" },
 ];
 
 export function InventoryAdjustmentsView() {
-  const [adjustments, setAdjustments] = useState<InventoryAdjustment[]>([
-    ...inventoryAdjustments,
-  ]);
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const queryClient = useQueryClient();
+  const productsQuery = useBusinessProductsQuery();
+  const products = productsQuery.data ?? [];
 
-  const rows = useMemo(
-    () =>
-      [...adjustments]
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .map((adjustment) => ({
-          id: adjustment.id,
-          product: productById.get(adjustment.productId)?.name ?? "Unknown product",
-          date: adjustment.date,
-          type: typeLabels[adjustment.type],
-          change:
-            adjustment.changedQuantity > 0
-              ? `+${adjustment.changedQuantity}`
-              : String(adjustment.changedQuantity),
-          newQuantity: adjustment.newQuantity,
-          reason: adjustment.reason,
-          changedBy: adjustment.changedBy,
-        })),
-    [adjustments],
-  );
+  const movementsQuery = useQuery({
+    queryKey: ["inventory-movements", activeBusinessId, products.map((p) => p.id).join(",")],
+    queryFn: async (): Promise<DataRow[]> => {
+      if (!activeBusinessId || products.length === 0) return [];
+      const results = await Promise.all(
+        products.slice(0, 50).map(async (product) => {
+          const res = await apiClient.products.getMovements(activeBusinessId, product.id, {
+            limit: 25,
+          });
+          return res.movements.map((m) => ({
+            id: m.id,
+            product: product.name,
+            date: m.occurredAt,
+            type: typeLabels[m.movementType] ?? m.movementType,
+            change: m.quantity > 0 ? `+${m.quantity}` : String(m.quantity),
+            source: m.sourceType.replaceAll("_", " "),
+            notes: m.notes || "—",
+          }));
+        })
+      );
+      return results
+        .flat()
+        .sort((a, b) => b.date.localeCompare(a.date));
+    },
+    enabled: Boolean(activeBusinessId) && !productsQuery.isLoading,
+    staleTime: 30_000,
+  });
 
-  const addAdjustment = (draft: StockAdjustmentDraft) => {
-    const record: InventoryAdjustment = {
-      id: `adj_mock_${Date.now()}`,
-      businessId: "biz_001",
-      productId: draft.productId,
-      date: new Date().toISOString(),
-      type: "correction",
-      previousQuantity: draft.previousQuantity,
-      changedQuantity: draft.changedQuantity,
-      newQuantity: draft.newQuantity,
-      reason: draft.reason,
-      notes: draft.notes,
-      changedBy: "Vikram Sharma",
-    };
-    setAdjustments((current) => [record, ...current]);
-  };
+  const rows = movementsQuery.data ?? [];
 
   return (
     <div className="space-y-4">
@@ -84,11 +73,17 @@ export function InventoryAdjustmentsView() {
           <div>
             <p className="font-semibold">Inventory audit trail</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              Every opening balance, sale, purchase and manual correction stays attributable.
+              Every opening balance, invoice deduction, restock, and manual adjustment from your PostgreSQL ledger.
             </p>
           </div>
           <StockAdjustmentDialog
-            onAdjusted={addAdjustment}
+            onAdjusted={() => {
+              if (activeBusinessId) {
+                void queryClient.invalidateQueries({
+                  queryKey: ["inventory-movements", activeBusinessId],
+                });
+              }
+            }}
             trigger={
               <Button type="button" leadingIcon={SlidersHorizontal}>
                 New adjustment
@@ -98,22 +93,42 @@ export function InventoryAdjustmentsView() {
         </CardContent>
       </Card>
 
-      <DataExplorer
-        rows={rows}
-        columns={columns}
-        searchKeys={["product", "reason", "changedBy"]}
-        searchPlaceholder="Search products, reasons or team members…"
-        filters={[
-          { label: "All movements", value: "all", key: "type" },
-          { label: "Sales", value: "Sale", key: "type" },
-          { label: "Purchases", value: "Purchase", key: "type" },
-          { label: "Corrections", value: "Correction", key: "type" },
-          { label: "Opening stock", value: "Opening stock", key: "type" },
-        ]}
-        pageSize={10}
-        emptyTitle="No stock movements"
-        emptyDescription="Record an adjustment to start an inventory audit trail."
-      />
+      {productsQuery.isLoading || movementsQuery.isLoading ? (
+        <Skeleton className="h-72 w-full rounded-2xl" />
+      ) : movementsQuery.isError ? (
+        <ErrorState
+          title="Could not load inventory movements"
+          description={
+            movementsQuery.error instanceof ApiError
+              ? movementsQuery.error.message
+              : "Please try again."
+          }
+          action={
+            <Button onClick={() => void movementsQuery.refetch()}>
+              <RefreshCw className="size-4" />
+              Retry
+            </Button>
+          }
+        />
+      ) : (
+        <DataExplorer
+          rows={rows}
+          columns={columns}
+          searchKeys={["product", "notes", "source", "type"]}
+          searchPlaceholder="Search products, movement types or notes…"
+          filters={[
+            { label: "All movements", value: "all", key: "type" },
+            { label: "Opening stock", value: "Opening stock", key: "type" },
+            { label: "Received", value: "Received", key: "type" },
+            { label: "Sales", value: "Sale", key: "type" },
+            { label: "Adjustments", value: "Adjustment", key: "type" },
+            { label: "Damaged", value: "Damaged", key: "type" },
+          ]}
+          pageSize={10}
+          emptyTitle="No stock movements"
+          emptyDescription="Add a product or record a stock adjustment to see ledger entries."
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError, paiseToRupees } from "@/lib/api-client";
+import { formatPlanLimitMessage } from "@/lib/subscription-helpers";
 import { formatINR } from "@/lib/utils";
 
 export interface SuggestedPromptItem {
@@ -94,7 +95,9 @@ export function formatAssistantErrorMessage(error: unknown, fallback = "Somethin
   if (error instanceof ApiError) {
     switch (error.code) {
       case "assistant_quota_exceeded":
-        return "Monthly AI assistant action limit reached. Upgrade your plan or wait until next billing cycle.";
+      case "plan_limit_exceeded":
+      case "plan_upgrade_required":
+        return formatPlanLimitMessage(error);
       case "rate_limited":
         return "You are sending messages too quickly. Wait a few seconds and try again.";
       case "version_conflict":

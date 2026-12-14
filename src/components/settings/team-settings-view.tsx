@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useState, useTransition } from "react";
 import { Mail, Plus, ShieldCheck, UserCheck, UserMinus, UserPlus, Users, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useToast } from "@/components/providers/toast-provider";
 import { apiClient, type MemberDetail, ApiError } from "@/lib/api-client";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui";
+import { formatPlanLimitMessage, isPlanLimitError } from "@/lib/subscription-helpers";
+import { Badge, Button, buttonStyles, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui";
 import {
   Dialog,
   DialogContent,
@@ -80,7 +82,18 @@ export function TeamSettingsView() {
       setInviteOpen(false);
       loadMembers();
     } catch (err: unknown) {
-      if (err instanceof ApiError) {
+      if (isPlanLimitError(err)) {
+        toast({
+          title: "Plan seat limit reached",
+          description: formatPlanLimitMessage(err),
+          variant: "warning",
+          action: (
+            <Link href="/subscription/plans" className={buttonStyles({ size: "sm" })}>
+              Upgrade plan
+            </Link>
+          ),
+        });
+      } else if (err instanceof ApiError) {
         toast({
           title: "Invitation failed",
           description: err.message,

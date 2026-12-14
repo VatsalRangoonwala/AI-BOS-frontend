@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+
+import { useBusinessProductsQuery } from "@/components/products/product-catalogue";
 import { DataExplorer, type DataColumn } from "@/components/shared";
-import { apiClient } from "@/lib/api-client";
-import { useAuthStore } from "@/lib/stores/auth-store";
-import { products } from "@/lib/mock-data";
+import { Button, ErrorState, Skeleton } from "@/components/ui";
+import { ApiError } from "@/lib/api-client";
 
 const columns: DataColumn[] = [
   { key: "product", label: "Product", priority: "primary" },
@@ -17,58 +18,41 @@ const columns: DataColumn[] = [
 ];
 
 export function InventoryOverviewTable() {
-  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
-  const [apiInventory, setApiInventory] = useState<Array<{
-    id: string;
-    product: string;
-    sku: string;
-    category: string;
-    currentStock: number;
-    threshold: number;
-    stockValue: number;
-    stockStatus: string;
-  }> | null>(null);
+  const productsQuery = useBusinessProductsQuery();
 
-  useEffect(() => {
-    let cancelled = false;
-    if (activeBusinessId) {
-      apiClient.inventory
-        .list(activeBusinessId, { limit: 100 })
-        .then((res) => {
-          if (!cancelled && res.inventory && res.inventory.length > 0) {
-            setApiInventory(
-              res.inventory.map((item) => ({
-                id: item.productId,
-                product: item.productName,
-                sku: item.sku,
-                category: "General",
-                currentStock: item.onHand,
-                threshold: item.reorderLevel,
-                stockValue: 0,
-                stockStatus: item.onHand <= 0 ? "out_of_stock" : item.isLowStock ? "low_stock" : "in_stock",
-              }))
-            );
-          }
-        })
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [activeBusinessId]);
+  if (productsQuery.isLoading) {
+    return <Skeleton className="h-72 w-full rounded-2xl" />;
+  }
 
-  const rows = apiInventory && apiInventory.length > 0
-    ? apiInventory
-    : products.map((product) => ({
-        id: product.id,
-        product: product.name,
-        sku: product.sku,
-        category: product.category,
-        currentStock: product.currentStock,
-        threshold: product.lowStockThreshold,
-        stockValue: product.currentStock * product.purchasePrice,
-        stockStatus: product.stockStatus,
-      }));
+  if (productsQuery.isError) {
+    return (
+      <ErrorState
+        title="Could not load inventory"
+        description={
+          productsQuery.error instanceof ApiError
+            ? productsQuery.error.message
+            : "Unable to load product stock levels."
+        }
+        action={
+          <Button onClick={() => void productsQuery.refetch()}>
+            <RefreshCw className="size-4" />
+            Retry
+          </Button>
+        }
+      />
+    );
+  }
+
+  const rows = (productsQuery.data ?? []).map((product) => ({
+    id: product.id,
+    product: product.name,
+    sku: product.sku,
+    category: product.category,
+    currentStock: product.currentStock,
+    threshold: product.lowStockThreshold,
+    stockValue: product.currentStock * product.purchasePrice,
+    stockStatus: product.stockStatus,
+  }));
 
   return (
     <DataExplorer

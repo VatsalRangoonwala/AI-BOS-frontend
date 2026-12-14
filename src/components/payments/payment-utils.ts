@@ -6,6 +6,7 @@ import {
   type BackendInvoice,
   type BackendPayment,
 } from "@/lib/api-client";
+import { formatPlanLimitMessage } from "@/lib/subscription-helpers";
 import type { Invoice } from "@/types";
 
 export { createIdempotencyKey, fetchAllCustomers } from "@/components/orders/order-utils";
@@ -33,6 +34,9 @@ export function formatPaymentApiErrorDescription(error: unknown, fallback: strin
         return "This record was updated by another session. We refreshed the latest state—please review and retry.";
       case "idempotency_conflict":
         return "This submission conflicted with an earlier request. Please review the latest payment state.";
+      case "plan_limit_exceeded":
+      case "plan_upgrade_required":
+        return formatPlanLimitMessage(error);
       default:
         return error.requestId && error.status >= 500
           ? `${error.message} (Ref: ${error.requestId})`

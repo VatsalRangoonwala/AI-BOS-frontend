@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2, FileUp, LifeBuoy, Send } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
@@ -21,7 +21,7 @@ import {
   NativeSelect,
   Textarea,
 } from "@/components/ui";
-import { currentUser } from "@/lib/mock-data";
+import { useAuthStore } from "@/lib/stores/auth-store";
 
 const ticketSchema = z.object({
   subject: z.string().trim().min(5, "Enter a clear subject with at least 5 characters.").max(120, "Keep the subject under 120 characters."),
@@ -35,6 +35,7 @@ const ticketSchema = z.object({
 type TicketFormValues = z.infer<typeof ticketSchema>;
 
 export function SupportTicketForm() {
+  const user = useAuthStore((s) => s.user);
   const [submittedTicket, setSubmittedTicket] = useState<string | null>(null);
   const [attachmentName, setAttachmentName] = useState("");
   const { toast } = useToast();
@@ -43,18 +44,25 @@ export function SupportTicketForm() {
     control,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting },
+    setValue,
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm<TicketFormValues>({
     resolver: zodResolver(ticketSchema),
     defaultValues: {
       subject: "",
       category: "technical",
       priority: "normal",
-      email: currentUser.email,
+      email: user?.email ?? "",
       reference: "",
       description: "",
     },
   });
+
+  useEffect(() => {
+    if (user?.email && !dirtyFields.email) {
+      setValue("email", user.email);
+    }
+  }, [dirtyFields.email, setValue, user?.email]);
   const description = useWatch({ control, name: "description" });
 
   const submit = handleSubmit(async (values) => {

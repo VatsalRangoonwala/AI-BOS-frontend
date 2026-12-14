@@ -236,4 +236,56 @@ describe("BFF proxy route header forwarding", () => {
     expect(response.headers.get("set-cookie")).toContain("aibos_access_token=fresh-access-jwt");
     expect(await response.text()).toContain('data: {"delta":"OK"}');
   });
+
+  it("preserves whitelisted plan limit error details and strips unknown internal keys", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "plan_limit_exceeded",
+            message: "Monthly invoice issuance limit reached for free plan.",
+            details: {
+              planKey: "free",
+              feature: "invoices_issued",
+              limit: 25,
+              consumed: 25,
+              sqlState: "INTERNAL_SECRET_DEBUG",
+            },
+            requestId: "req-limit-1",
+          },
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const request = new NextRequest(
+      "http://localhost:3000/api/backend/api/v1/businesses/biz-1/invoices/inv-1/issue",
+      {
+        method: "POST",
+        headers: {
+          origin: "http://localhost:3000",
+          "x-business-id": "biz-1",
+          cookie: "aibos_access_token=jwt-token-xyz",
+        },
+      }
+    );
+
+    const response = await POST(request, {
+      params: Promise.resolve({
+        path: ["api", "v1", "businesses", "biz-1", "invoices", "inv-1", "issue"],
+      }),
+    });
+
+    expect(response.status).toBe(403);
+    const body = (await response.json()) as {
+      error: { code: string; details?: Record<string, unknown> };
+    };
+    expect(body.error.code).toBe("plan_limit_exceeded");
+    expect(body.error.details).toEqual({
+      planKey: "free",
+      feature: "invoices_issued",
+      limit: 25,
+      consumed: 25,
+    });
+  });
 });

@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Store,
 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { useToast } from "@/components/providers/toast-provider";
@@ -21,6 +22,7 @@ import { StatusBadge } from "@/components/shared";
 import {
   Badge,
   Button,
+  buttonStyles,
   Card,
   CardContent,
   CardHeader,
@@ -212,6 +214,22 @@ export function NotificationSettingsView() {
     onError: (error) => {
       if (error instanceof ApiError && error.fieldErrors) {
         setFieldErrors(error.fieldErrors);
+      }
+      if (
+        error instanceof ApiError &&
+        (error.code === "plan_limit_exceeded" || error.code === "plan_upgrade_required")
+      ) {
+        toast({
+          title: "Plan upgrade required",
+          description: error.message,
+          variant: "warning",
+          action: (
+            <Link href="/subscription/plans" className={buttonStyles({ size: "sm" })}>
+              Upgrade plan
+            </Link>
+          ),
+        });
+        return;
       }
       toast({
         title: "Could not save notification preferences",

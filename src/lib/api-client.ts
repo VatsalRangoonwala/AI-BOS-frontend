@@ -34,10 +34,13 @@ const ACTIVE_BUSINESS_KEY = "aibos_active_business_id";
 const CLIENT_REQUEST_TIMEOUT_MS = 15_000;
 const CLIENT_STREAM_TIMEOUT_MS = 65_000;
 
+export type ApiErrorDetailValue = string | number | boolean | null;
+
 export interface ApiErrorPayload {
   code: string;
   message: string;
   fieldErrors?: Record<string, string>;
+  details?: Record<string, ApiErrorDetailValue>;
   requestId?: string;
 }
 
@@ -45,6 +48,7 @@ export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly fieldErrors?: Record<string, string>;
+  readonly details?: Record<string, ApiErrorDetailValue>;
   readonly requestId?: string;
 
   constructor(status: number, payload: ApiErrorPayload) {
@@ -53,6 +57,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = payload.code;
     this.fieldErrors = payload.fieldErrors;
+    this.details = payload.details;
     this.requestId = payload.requestId;
   }
 }
@@ -1183,6 +1188,138 @@ export type AssistantSSEEvent =
     }
   | { id?: string; type: "error"; data: z.infer<typeof assistantSseErrorSchema> };
 
+export const planEntitlementsSchema = z.object({
+  monthlyInvoicesLimit: z.number().int(),
+  monthlyAiActionsLimit: z.number().int(),
+  maxTeamMembers: z.number().int(),
+  monthlyWhatsappLimit: z.number().int(),
+  whatsappEnabled: z.boolean(),
+  aiReportsEnabled: z.boolean(),
+  advancedAnalyticsEnabled: z.boolean(),
+  teamManagementEnabled: z.boolean(),
+});
+
+export const planSchema = z.object({
+  id: z.string().min(1),
+  planKey: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string(),
+  billingInterval: z.enum(["none", "month", "year"]),
+  priceMinor: z.number().int(),
+  currency: z.string().min(1),
+  provider: z.string().min(1),
+  providerPlanId: z.string().nullable().optional(),
+  entitlements: planEntitlementsSchema,
+  isActive: z.boolean(),
+});
+
+export const planListResponseSchema = z.object({
+  plans: z.array(planSchema),
+});
+
+export const subscriptionStatusSchema = z.enum([
+  "created",
+  "authenticated",
+  "active",
+  "pending",
+  "halted",
+  "cancelled",
+  "completed",
+  "expired",
+]);
+
+export const backendSubscriptionSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  planId: z.string().min(1),
+  planKey: z.string().min(1),
+  provider: z.string().min(1),
+  providerCustomerId: z.string().nullable().optional(),
+  providerSubscriptionId: z.string().nullable().optional(),
+  providerPaymentId: z.string().nullable().optional(),
+  checkoutUrl: z.string().nullable().optional(),
+  status: subscriptionStatusSchema,
+  totalCount: z.number().int(),
+  paidCount: z.number().int(),
+  currentPeriodStart: z.string().nullable().optional(),
+  currentPeriodEnd: z.string().nullable().optional(),
+  cancelAtPeriodEnd: z.boolean(),
+  cancelledAt: z.string().nullable().optional(),
+  version: z.number().int(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const usageMetricSchema = z.object({
+  metric: z.string().min(1),
+  consumed: z.number().int(),
+  limit: z.number().int(),
+  unlimited: z.boolean(),
+});
+
+export const subscriptionUsageSnapshotSchema = z.object({
+  periodKey: z.string().min(1),
+  invoicesIssued: usageMetricSchema,
+  aiActions: usageMetricSchema,
+  whatsappMessages: usageMetricSchema,
+  teamMembers: usageMetricSchema,
+});
+
+export const billingHistoryItemSchema = z.object({
+  id: z.string().min(1),
+  planKey: z.string().min(1),
+  planName: z.string().min(1),
+  billingInterval: z.enum(["none", "month", "year"]),
+  priceMinor: z.number().int(),
+  currency: z.string().min(1),
+  provider: z.string().min(1),
+  providerSubscriptionId: z.string().nullable().optional(),
+  providerPaymentId: z.string().nullable().optional(),
+  status: subscriptionStatusSchema,
+  paidCount: z.number().int(),
+  totalCount: z.number().int(),
+  currentPeriodStart: z.string().nullable().optional(),
+  currentPeriodEnd: z.string().nullable().optional(),
+  cancelAtPeriodEnd: z.boolean(),
+  cancelledAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
+export const subscriptionSummarySchema = z.object({
+  effectivePlanKey: z.string().min(1),
+  subscription: backendSubscriptionSchema.nullable().optional(),
+  pendingCheckout: backendSubscriptionSchema.nullable().optional(),
+  plan: planSchema,
+  entitlements: planEntitlementsSchema,
+  usage: subscriptionUsageSnapshotSchema,
+  history: z.array(billingHistoryItemSchema).default([]),
+});
+
+export const subscriptionCheckoutPayloadSchema = z.object({
+  provider: z.string().min(1),
+  keyId: z.string().nullable().optional(),
+  subscriptionId: z.string().min(1),
+  shortUrl: z.string().nullable().optional(),
+});
+
+export const subscriptionCheckoutResultSchema = z.object({
+  subscription: backendSubscriptionSchema,
+  plan: planSchema,
+  checkout: subscriptionCheckoutPayloadSchema,
+});
+
+export type PlanEntitlements = z.infer<typeof planEntitlementsSchema>;
+export type Plan = z.infer<typeof planSchema>;
+export type PlanListResponse = z.infer<typeof planListResponseSchema>;
+export type BackendSubscriptionStatus = z.infer<typeof subscriptionStatusSchema>;
+export type BackendSubscription = z.infer<typeof backendSubscriptionSchema>;
+export type UsageMetric = z.infer<typeof usageMetricSchema>;
+export type SubscriptionUsageSnapshot = z.infer<typeof subscriptionUsageSnapshotSchema>;
+export type BillingHistoryItem = z.infer<typeof billingHistoryItemSchema>;
+export type SubscriptionSummary = z.infer<typeof subscriptionSummarySchema>;
+export type SubscriptionCheckoutPayload = z.infer<typeof subscriptionCheckoutPayloadSchema>;
+export type SubscriptionCheckoutResult = z.infer<typeof subscriptionCheckoutResultSchema>;
+
 export interface ListConversationsQuery {
   q?: string;
   limit?: number;
@@ -1729,6 +1866,22 @@ function normaliseErrorPayload(value: unknown, status: number): ApiErrorPayload 
         )
       : undefined;
 
+  const detailEntries =
+    isRecord(candidate) && isRecord(candidate.details)
+      ? Object.entries(candidate.details).filter(
+          (entry): entry is [string, ApiErrorDetailValue] => {
+            const val = entry[1];
+            return (
+              val === null ||
+              typeof val === "string" ||
+              typeof val === "boolean" ||
+              (typeof val === "number" && Number.isFinite(val))
+            );
+          }
+        )
+      : [];
+  const details = detailEntries.length > 0 ? Object.fromEntries(detailEntries) : undefined;
+
   return {
     code:
       isRecord(candidate) && typeof candidate.code === "string"
@@ -1743,6 +1896,7 @@ function normaliseErrorPayload(value: unknown, status: number): ApiErrorPayload 
           ? "We could not reach the service. Check your connection and try again."
           : "We could not complete that request. Please try again.",
     fieldErrors,
+    details,
     requestId:
       isRecord(candidate) && typeof candidate.requestId === "string"
         ? candidate.requestId
@@ -2969,6 +3123,54 @@ export const apiClient = {
           body: JSON.stringify({}),
         },
         assistantActionExecutionResultSchema
+      ),
+  },
+
+  plans: {
+    list: (): Promise<PlanListResponse> => request("/api/v1/plans", {}, planListResponseSchema),
+  },
+
+  subscriptions: {
+    get: (businessId: string): Promise<SubscriptionSummary> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/subscription`,
+        { headers: { "X-Business-ID": businessId } },
+        subscriptionSummarySchema
+      ),
+    checkout: (
+      businessId: string,
+      input: { planKey: "pro" | "premium"; totalCount?: number },
+      options?: { idempotencyKey?: string }
+    ): Promise<SubscriptionCheckoutResult> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/subscription/checkout`,
+        {
+          method: "POST",
+          headers: {
+            "X-Business-ID": businessId,
+            ...(options?.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}),
+          },
+          body: JSON.stringify(input),
+        },
+        subscriptionCheckoutResultSchema
+      ),
+    cancel: (
+      businessId: string,
+      input: { cancelAtPeriodEnd?: boolean; reason?: string },
+      options?: { version?: number; idempotencyKey?: string }
+    ): Promise<SubscriptionSummary> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/subscription/cancel`,
+        {
+          method: "POST",
+          headers: {
+            "X-Business-ID": businessId,
+            ...(options?.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {}),
+            ...(options?.version !== undefined ? { "If-Match": `"${options.version}"` } : {}),
+          },
+          body: JSON.stringify(input),
+        },
+        subscriptionSummarySchema
       ),
   },
 };

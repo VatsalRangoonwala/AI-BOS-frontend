@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
+import { formatPlanLimitMessage } from "@/lib/subscription-helpers";
 
 export {
   createIdempotencyKey,
@@ -26,6 +27,9 @@ export function formatInvoiceApiErrorDescription(error: unknown, fallback: strin
         return "The invoice customer must match the linked order customer.";
       case "idempotency_conflict":
         return "This submission conflicted with an earlier request. Please review the current invoice state.";
+      case "plan_limit_exceeded":
+      case "plan_upgrade_required":
+        return formatPlanLimitMessage(error);
       default:
         return error.requestId && error.status >= 500
           ? `${error.message} (Ref: ${error.requestId})`

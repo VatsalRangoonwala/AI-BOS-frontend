@@ -1,22 +1,153 @@
 "use client";
 
-import { Barcode, CheckCircle2, Cloud, CreditCard, Mail, MessageCircle, Printer, Unplug } from "lucide-react";
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  Barcode,
+  Cloud,
+  CreditCard,
+  Mail,
+  MessageCircle,
+  Printer,
+} from "lucide-react";
+import Link from "next/link";
 
-import { useToast } from "@/components/providers/toast-provider";
-import { Badge, Button } from "@/components/ui";
-
-const integrations = [
-  { id: "whatsapp", name: "WhatsApp Business", description: "Send invoices and payment reminders", icon: MessageCircle, status: "Not connected", available: true },
-  { id: "razorpay", name: "Razorpay", description: "Accept and reconcile online payments", icon: CreditCard, status: "Connected", available: true },
-  { id: "resend", name: "Resend email", description: "Deliver invoices and account emails", icon: Mail, status: "Connected", available: true },
-  { id: "barcode", name: "Barcode scanner", description: "Scan product codes with a supported device", icon: Barcode, status: "Not connected", available: true },
-  { id: "printer", name: "Receipt printer", description: "Print compact receipts at the counter", icon: Printer, status: "Coming soon", available: false },
-  { id: "cloud", name: "Cloud storage", description: "Back up reports and invoice files", icon: Cloud, status: "Coming soon", available: false },
-];
+import { useSubscriptionSummaryQuery } from "@/components/subscription/use-subscription";
+import { Badge, buttonStyles } from "@/components/ui";
+import { apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 
 export function IntegrationsGrid() {
-  const [statuses, setStatuses] = useState(() => Object.fromEntries(integrations.map((item) => [item.id, item.status]))); const { toast } = useToast();
-  const toggle = (id: string, name: string) => { const next = statuses[id] === "Connected" ? "Not connected" : "Connected"; setStatuses((current) => ({ ...current, [id]: next })); toast({ title: `${name} ${next.toLowerCase()}`, variant: next === "Connected" ? "success" : "default" }); };
-  return <div className="grid gap-4 sm:grid-cols-2">{integrations.map((item) => { const status = statuses[item.id]; return <article key={item.id} className="rounded-xl border border-border p-5"><div className="flex items-start gap-3"><span className="grid size-11 place-items-center rounded-xl bg-primary-soft text-primary"><item.icon className="size-5" /></span><div className="min-w-0 flex-1"><h3 className="font-semibold">{item.name}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.description}</p></div><Badge variant={status === "Connected" ? "success" : status === "Coming soon" ? "neutral" : "outline"}>{status}</Badge></div><div className="mt-5 border-t border-border pt-4">{item.available ? <Button variant={status === "Connected" ? "outline" : "primary"} size="sm" onClick={() => toggle(item.id, item.name)}>{status === "Connected" ? <><Unplug className="size-4" />Disconnect</> : <><CheckCircle2 className="size-4" />Connect</>}</Button> : <p className="text-xs text-muted-foreground">We’ll let you know when this integration is ready.</p>}</div></article>; })}</div>;
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const summaryQuery = useSubscriptionSummaryQuery();
+
+  const prefsQuery = useQuery({
+    queryKey: ["notification-preferences", activeBusinessId],
+    queryFn: () => apiClient.notificationPreferences.get(activeBusinessId!),
+    enabled: Boolean(activeBusinessId),
+    staleTime: 60_000,
+  });
+
+  const prefs = prefsQuery.data;
+  const summary = summaryQuery.data;
+
+  const whatsappEnabled = Boolean(prefs?.whatsappEnabled && prefs?.whatsappOptedIn);
+  const whatsappAllowed = summary?.entitlements.whatsappEnabled ?? true;
+  const razorpayStatus =
+    summary?.subscription?.provider === "razorpay" &&
+    summary.subscription.status === "active"
+      ? "Connected"
+      : summary?.pendingCheckout
+        ? "Pending checkout"
+        : "Available";
+
+  const cards = [
+    {
+      id: "whatsapp",
+      name: "WhatsApp Business",
+      description: "Send invoice links and payment follow-ups with explicit opt-in tracking.",
+      icon: MessageCircle,
+      status: !whatsappAllowed
+        ? "Upgrade required"
+        : whatsappEnabled
+          ? "Connected"
+          : "Not enabled",
+      variant: (!whatsappAllowed
+        ? "warning"
+        : whatsappEnabled
+          ? "success"
+          : "outline") as "success" | "warning" | "outline" | "neutral",
+      href: whatsappAllowed ? "/settings/notifications" : "/subscription/plans",
+      cta: whatsappAllowed ? "Configure in Notifications" : "Upgrade plan",
+    },
+    {
+      id: "razorpay",
+      name: "Razorpay billing",
+      description: "Recurring workspace plan subscriptions and webhook-verified activation.",
+      icon: CreditCard,
+      status: razorpayStatus,
+      variant: (razorpayStatus === "Connected"
+        ? "success"
+        : razorpayStatus === "Pending checkout"
+          ? "warning"
+          : "outline") as "success" | "warning" | "outline" | "neutral",
+      href: "/subscription",
+      cta: "Manage billing",
+    },
+    {
+      id: "email",
+      name: "Email delivery",
+      description: "Deliver issued invoices and workspace alerts via backend mailer.",
+      icon: Mail,
+      status: prefs?.emailEnabled === false ? "Paused" : "Connected",
+      variant: (prefs?.emailEnabled === false ? "outline" : "success") as
+        | "success"
+        | "warning"
+        | "outline"
+        | "neutral",
+      href: "/settings/notifications",
+      cta: "Notification preferences",
+    },
+    {
+      id: "barcode",
+      name: "Barcode & SKU lookup",
+      description: "Search inventory items by SKU or barcode on product and invoice screens.",
+      icon: Barcode,
+      status: "Built-in",
+      variant: "outline" as const,
+      href: "/products",
+      cta: "Open product catalogue",
+    },
+    {
+      id: "printer",
+      name: "Receipt printer",
+      description: "Print compact GST receipts via connected POS thermal hardware.",
+      icon: Printer,
+      status: "Coming soon",
+      variant: "neutral" as const,
+      href: null,
+      cta: null,
+    },
+    {
+      id: "cloud",
+      name: "Cloud storage export",
+      description: "Automated external archive sync for PDF invoices and audit exports.",
+      icon: Cloud,
+      status: "Coming soon",
+      variant: "neutral" as const,
+      href: null,
+      cta: null,
+    },
+  ];
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {cards.map((item) => (
+        <article key={item.id} className="rounded-xl border border-border p-5">
+          <div className="flex items-start gap-3">
+            <span className="grid size-11 place-items-center rounded-xl bg-primary-soft text-primary">
+              <item.icon className="size-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-semibold">{item.name}</h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.description}</p>
+            </div>
+            <Badge variant={item.variant}>{item.status}</Badge>
+          </div>
+          <div className="mt-5 border-t border-border pt-4">
+            {item.href && item.cta ? (
+              <Link href={item.href} className={buttonStyles({ variant: "outline", size: "sm" })}>
+                {item.cta}
+                <ArrowRight className="size-4" />
+              </Link>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                This hardware/cloud integration is planned for a future release.
+              </p>
+            )}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
 }

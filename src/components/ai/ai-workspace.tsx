@@ -843,9 +843,17 @@ function AIWorkspaceActive({
         return;
       }
 
-      if (error instanceof ApiError && error.code === "assistant_quota_exceeded") {
+      if (
+        error instanceof ApiError &&
+        (error.code === "assistant_quota_exceeded" ||
+          error.code === "plan_limit_exceeded" ||
+          error.code === "plan_upgrade_required")
+      ) {
         void queryClient.invalidateQueries({
           queryKey: ["assistant-usage", businessId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["subscription", businessId],
         });
       }
 

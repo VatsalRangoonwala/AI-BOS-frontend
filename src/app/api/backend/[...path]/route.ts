@@ -90,6 +90,19 @@ function jsonResponse(body: unknown, status: number, requestId: string): NextRes
   return response;
 }
 
+const SAFE_ERROR_DETAIL_KEYS = new Set([
+  "planKey",
+  "requiredPlan",
+  "feature",
+  "metric",
+  "limit",
+  "consumed",
+  "currentCount",
+  "remaining",
+  "periodKey",
+  "status",
+]);
+
 function publicError(status: number, requestId: string, value?: unknown): NextResponse {
   const error = isRecord(value) && isRecord(value.error) ? value.error : value;
   const rawCode = isRecord(error) && typeof error.code === "string" ? error.code : "request_failed";
@@ -102,6 +115,19 @@ function publicError(status: number, requestId: string, value?: unknown): NextRe
           )
         )
       : undefined;
+
+  const detailEntries =
+    isRecord(error) && isRecord(error.details)
+      ? Object.entries(error.details).filter((entry): entry is [string, string | number | boolean | null] => {
+          const [key, val] = entry;
+          if (!SAFE_ERROR_DETAIL_KEYS.has(key)) return false;
+          if (val === null || typeof val === "boolean") return true;
+          if (typeof val === "number") return Number.isFinite(val);
+          if (typeof val === "string") return val.length <= 256;
+          return false;
+        })
+      : [];
+  const details = detailEntries.length > 0 ? Object.fromEntries(detailEntries) : undefined;
 
   const defaultMessage =
     status === 401
@@ -122,7 +148,15 @@ function publicError(status: number, requestId: string, value?: unknown): NextRe
       : defaultMessage;
 
   return jsonResponse(
-    { error: { code: rawCode.slice(0, 128), message, fieldErrors, requestId } },
+    {
+      error: {
+        code: rawCode.slice(0, 128),
+        message,
+        fieldErrors,
+        ...(details ? { details } : {}),
+        requestId,
+      },
+    },
     status,
     requestId
   );

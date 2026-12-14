@@ -18,39 +18,36 @@ export const metadata: Metadata = {
 };
 
 const comparison = [
-  { feature: "Users", free: "1", pro: "Up to 3", premium: "Up to 10" },
-  { feature: "Invoices", free: "25 / month", pro: "Unlimited", premium: "Unlimited" },
-  { feature: "AI actions", free: "20 / month", pro: "200 / month", premium: "Higher usage" },
-  { feature: "Customer and product records", free: true, pro: true, premium: true },
-  { feature: "Advanced inventory", free: false, pro: true, premium: true },
-  { feature: "Payment reminders", free: false, pro: true, premium: true },
+  { feature: "Team members", free: "Up to 2", pro: "Up to 5", premium: "Unlimited" },
+  { feature: "Issued invoices", free: "25 / month", pro: "Unlimited", premium: "Unlimited" },
+  { feature: "AI actions", free: "25 / month", pro: "200 / month", premium: "1,000 / month" },
+  { feature: "WhatsApp notifications", free: "5 / month", pro: "100 / month", premium: "Unlimited" },
+  { feature: "Customer, order & stock records", free: true, pro: true, premium: true },
   { feature: "AI-generated reports", free: false, pro: true, premium: true },
   { feature: "Advanced analytics", free: false, pro: false, premium: true },
-  { feature: "Team roles and permissions", free: false, pro: false, premium: true },
-  { feature: "WhatsApp integration", free: false, pro: false, premium: true },
-  { feature: "Support", free: "Help centre", pro: "Standard", premium: "Priority" },
+  { feature: "Team management", free: false, pro: false, premium: true },
 ] as const;
 
 const pricingFaqs: FAQItem[] = [
   {
     question: "Can I try AI-BOS without a card?",
     answer:
-      "Yes. The Free plan does not require payment details. Add a card or choose another Razorpay-supported method only when you decide to upgrade.",
+      "Yes. The Free plan does not require payment details. Add a card or UPI Autopay via Razorpay only when you choose to upgrade.",
   },
   {
-    question: "What happens when I reach an AI usage limit?",
+    question: "What happens when I reach an AI or invoice quota?",
     answer:
-      "Your business records and regular screens continue to work. The assistant shows the remaining allowance and a clear limit state, and your usage resets at the start of the next billing period unless you upgrade.",
+      "Your existing customers, products, orders, and invoices remain accessible. Monthly counters reset on the 1st of each UTC month, or you can upgrade for higher quotas.",
   },
   {
-    question: "Can I switch between monthly and yearly billing?",
+    question: "When do paid features unlock after checkout?",
     answer:
-      "Yes. Plan changes show the new billing amount before confirmation. A yearly plan provides the lower effective monthly rate and is charged once for the full year.",
+      "Entitlements update as soon as our backend verifies the signed Razorpay webhook or reconciliation confirms payment.",
   },
   {
     question: "Can I cancel a paid plan?",
     answer:
-      "You can request cancellation from Subscription settings. Access to paid features continues until the end of the current paid period, then the workspace moves to the available Free limits.",
+      "Yes. Request cancellation from Subscription settings to cancel at the end of the current period or immediately, returning to the Free tier quotas.",
   },
   {
     question: "Are taxes included in the displayed prices?",
@@ -77,7 +74,7 @@ export default function PricingPage() {
         <MarketingContainer>
           <PricingPlans />
           <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">
-            Prices are in INR and exclude applicable taxes. Plan limits shown are for the demo product specification and can be reviewed before checkout.
+            Prices are in INR and billed monthly via Razorpay. Plan limits and pricing reflect the live workspace tiers.
           </p>
         </MarketingContainer>
       </section>
@@ -147,7 +144,7 @@ export default function PricingPage() {
                 Review the full amount before you pay.
               </h2>
               <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">
-                The subscription checkout shows your selected plan, billing frequency, price, tax and final total. Payment is then handled through a Razorpay-style secure payment step.
+                The checkout summary displays your selected plan and monthly INR price before launching Razorpay&apos;s hosted subscription mandate flow.
               </p>
               <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
                 <li className="flex items-center gap-2"><Check className="size-4 text-success" aria-hidden="true" />Clear renewal date</li>
@@ -158,16 +155,16 @@ export default function PricingPage() {
             </div>
             <div className="rounded-2xl border border-border bg-background p-5">
               <div className="flex items-center justify-between border-b border-border pb-4">
-                <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary"><CreditCard className="size-5" aria-hidden="true" /></span><div><p className="text-sm font-semibold">Razorpay checkout</p><p className="text-xs text-muted-foreground">Payment provider placeholder</p></div></div>
+                <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary"><CreditCard className="size-5" aria-hidden="true" /></span><div><p className="text-sm font-semibold">Razorpay checkout</p><p className="text-xs text-muted-foreground">Hosted subscription mandate</p></div></div>
                 <LockKeyhole className="size-4 text-success" aria-label="Secure" />
               </div>
               <dl className="mt-5 space-y-3 text-sm">
-                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Pro · yearly</dt><dd className="font-medium tabular-nums">₹9,588</dd></div>
-                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Tax</dt><dd className="font-medium">Calculated at checkout</dd></div>
-                <div className="flex justify-between gap-4 border-t border-border pt-4 text-base"><dt className="font-semibold">Total</dt><dd className="font-bold">Shown before payment</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Pro · monthly</dt><dd className="font-medium tabular-nums">₹499</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">Billing cycle</dt><dd className="font-medium">Monthly recurring</dd></div>
+                <div className="flex justify-between gap-4 border-t border-border pt-4 text-base"><dt className="font-semibold">Total per month</dt><dd className="font-bold">₹499</dd></div>
               </dl>
               <div className="mt-5 rounded-xl bg-muted p-3 text-center text-xs leading-5 text-muted-foreground">
-                This frontend preview does not collect or transmit payment details.
+                Entitlements unlock automatically upon server-verified Razorpay webhook confirmation.
               </div>
             </div>
           </div>

@@ -21,8 +21,10 @@ import { useEffect, useRef } from "react";
 import { Logo } from "@/components/logo";
 import { GlobalSearch as ConnectedGlobalSearch } from "@/components/layout/global-search";
 import { useShellCounts } from "@/components/layout/use-shell-badges";
+import { useSubscriptionSummaryQuery } from "@/components/subscription/use-subscription";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
+import { planBadgeLabel } from "@/lib/subscription-helpers";
 
 type AppHeaderProps = {
   onOpenMobileMenu: () => void;
@@ -281,6 +283,8 @@ export function UserMenu() {
 
 export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const searchRef = useRef<HTMLInputElement>(null);
+  const summaryQuery = useSubscriptionSummaryQuery();
+  const planName = summaryQuery.data ? planBadgeLabel(summaryQuery.data) : "Plan";
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -313,10 +317,10 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
         <Link
           href="/subscription"
           className="hidden min-h-11 items-center gap-1.5 rounded-xl bg-secondary-soft px-2.5 text-xs font-semibold text-secondary transition-colors hover:bg-secondary hover:text-secondary-foreground lg:inline-flex"
-          aria-label="Current plan: Pro"
+          aria-label={`Current plan: ${planName}`}
         >
           <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-          Pro
+          {planName}
         </Link>
         <Link
           href="/ai-assistant"
