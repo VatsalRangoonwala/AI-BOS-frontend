@@ -2282,6 +2282,11 @@ export const apiClient = {
         body: JSON.stringify({ token }),
       }, messageSchema),
 
+    resendVerification: (): Promise<{ message?: string }> =>
+      request("/api/v1/auth/resend-verification", {
+        method: "POST",
+      }, messageSchema),
+
     forgotPassword: (email: string): Promise<{ message?: string }> =>
       request("/api/v1/auth/forgot-password", {
         method: "POST",

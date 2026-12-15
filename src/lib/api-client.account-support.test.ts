@@ -79,6 +79,20 @@ describe("apiClient profile, security, supportTickets, and contact", () => {
     expect(fetchMock.mock.calls[3][0]).toBe("/api/backend/api/v1/auth/change-password");
   });
 
+  it("resends verification email via POST /api/v1/auth/resend-verification", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okJson({ message: "If your email is not yet verified, a verification link has been sent" })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await apiClient.auth.resendVerification();
+    expect(res.message).toContain("verification link");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/api/v1/auth/resend-verification");
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
+  });
+
   it("creates and lists workspace support tickets and submits contact inquiries", async () => {
     const sampleTicket = {
       id: "tik-1",

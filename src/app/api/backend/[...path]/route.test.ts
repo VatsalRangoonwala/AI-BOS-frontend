@@ -14,7 +14,7 @@ describe("BFF proxy route header forwarding", () => {
     vi.restoreAllMocks();
   });
 
-  it("forwards Idempotency-Key, If-Match, X-Business-ID and auth cookie bearer token", async () => {
+  it("forwards Idempotency-Key, If-Match, X-Business-ID, traceparent and auth cookie bearer token", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ data: { id: "ord-1", status: "confirmed" }, meta: { requestId: "req-99" } }), {
         status: 200,
@@ -32,6 +32,7 @@ describe("BFF proxy route header forwarding", () => {
           "x-business-id": "biz-1",
           "idempotency-key": "idem-confirm-123",
           "if-match": '"2"',
+          traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
           cookie: "aibos_access_token=jwt-token-xyz",
         },
       }
@@ -51,6 +52,7 @@ describe("BFF proxy route header forwarding", () => {
     expect(forwardedHeaders.get("X-Business-ID")).toBe("biz-1");
     expect(forwardedHeaders.get("Idempotency-Key")).toBe("idem-confirm-123");
     expect(forwardedHeaders.get("If-Match")).toBe('"2"');
+    expect(forwardedHeaders.get("traceparent")).toBe("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
   });
 
   it("rejects cross-origin POST requests", async () => {
@@ -334,5 +336,31 @@ describe("BFF proxy route header forwarding", () => {
     expect(regularRes.status).toBe(200);
     const regularHeaders = fetchSpy.mock.calls[1][1]?.headers as Headers;
     expect(regularHeaders.get("Cookie")).toBeNull();
+  });
+
+  it("forwards aibos_refresh_token cookie on POST /api/v1/auth/logout and clears session cookies", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: { message: "Logged out successfully" }, meta: { requestId: "req-out" } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "X-Request-Id": "req-out" },
+      })
+    );
+
+    const logoutReq = new NextRequest("http://localhost:3000/api/backend/api/v1/auth/logout", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3000",
+        cookie: "aibos_access_token=jwt-1; aibos_refresh_token=rt-secret",
+      },
+    });
+    const logoutRes = await POST(logoutReq, {
+      params: Promise.resolve({ path: ["api", "v1", "auth", "logout"] }),
+    });
+
+    expect(logoutRes.status).toBe(200);
+    const forwardedHeaders = fetchSpy.mock.calls[0][1]?.headers as Headers;
+    expect(forwardedHeaders.get("Authorization")).toBe("Bearer jwt-1");
+    expect(forwardedHeaders.get("Cookie")).toBe("aibos_refresh_token=rt-secret");
+    expect(logoutRes.headers.get("set-cookie")).toContain("aibos_refresh_token=;");
   });
 });

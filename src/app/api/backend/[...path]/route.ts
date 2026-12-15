@@ -15,6 +15,7 @@ const AUTH_EXCHANGE_PATHS = new Set([
   "api/v1/auth/refresh",
 ]);
 const SESSION_COOKIE_FORWARD_PATHS = new Set([
+  "api/v1/auth/logout",
   "api/v1/auth/change-password",
   "api/v1/me/sessions",
   "api/v1/me/sessions/revoke-others",
@@ -253,6 +254,7 @@ function headersForBackend(
   const businessId = request.headers.get("x-business-id");
   const idempotencyKey = request.headers.get("idempotency-key");
   const ifMatch = request.headers.get("if-match");
+  const traceparent = request.headers.get("traceparent");
 
   const normalizedAccept = accept?.trim() ?? "";
   if (normalizedAccept.includes("text/event-stream")) {
@@ -264,6 +266,9 @@ function headersForBackend(
     );
   }
   headers.set("X-Request-ID", requestId);
+  if (traceparent && /^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/i.test(traceparent.trim())) {
+    headers.set("traceparent", traceparent.trim().toLowerCase());
+  }
 
   if (contentType) headers.set("Content-Type", contentType);
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);

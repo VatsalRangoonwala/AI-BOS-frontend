@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, KeyRound, Mail } from "lucide-react";
+import { ArrowRight, KeyRound, Mail, RotateCw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -28,6 +28,13 @@ export function VerifyEmailCard() {
 
   const [state, setState] = useState<VerificationState>(token ? "verifying" : "pending");
   const [errorMessage, setErrorMessage] = useState<string>("");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendStatus, setResendStatus] = useState<{
+    variant: "success" | "warning" | "error";
+    title: string;
+    message: string;
+    needsLogin?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -74,6 +81,41 @@ export function VerifyEmailCard() {
       setError("token", { message: msg });
       setState("error");
       setErrorMessage(msg);
+    }
+  }
+
+  async function onResend() {
+    if (resendBusy) return;
+    setResendBusy(true);
+    setResendStatus(null);
+    try {
+      const response = await apiClient.auth.resendVerification();
+      setResendStatus({
+        variant: "success",
+        title: "Verification email requested",
+        message: response.message || "If your email is not yet verified, a verification link has been sent.",
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setResendStatus({
+          variant: "warning",
+          title: "Sign in to resend link",
+          message: "Your session is not active. Please sign in and try resending again.",
+          needsLogin: true,
+        });
+      } else {
+        const msg =
+          error instanceof ApiError || error instanceof Error
+            ? error.message
+            : "Failed to resend verification email.";
+        setResendStatus({
+          variant: "error",
+          title: "Could not resend email",
+          message: msg,
+        });
+      }
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -158,6 +200,34 @@ export function VerifyEmailCard() {
           Verify email token
         </Button>
       </form>
+
+      {resendStatus ? (
+        <AuthStatusAlert variant={resendStatus.variant} title={resendStatus.title}>
+          {resendStatus.message}{" "}
+          {resendStatus.needsLogin ? (
+            <Link className="font-semibold text-primary hover:underline" href="/login">
+              Go to sign in
+            </Link>
+          ) : null}
+        </AuthStatusAlert>
+      ) : null}
+
+      <div className="border-t border-border pt-4 text-center">
+        <p className="mb-3 text-xs text-muted-foreground">Did not receive the verification link?</p>
+        <Button
+          block
+          variant="outline"
+          size="md"
+          type="button"
+          className="rounded-xl"
+          isLoading={resendBusy}
+          loadingText="Sending verification link…"
+          leadingIcon={RotateCw}
+          onClick={onResend}
+        >
+          Resend verification email
+        </Button>
+      </div>
     </div>
   );
 }
