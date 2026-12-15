@@ -24,7 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   useForm,
   type FieldErrors,
@@ -32,28 +32,57 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 
+import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Progress } from "@/components/ui/progress";
+import { ApiError, apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
+import { readUiPreferences, saveUiPreferences } from "@/lib/ui-preferences";
 import { cn } from "@/lib/utils";
 
 const onboardingSchema = z.object({
   businessName: z.string().trim().min(2, "Enter your business name.").max(120),
-  businessType: z.enum(["mobile_shop", "electronics_store", "grocery_store", "garment_store", "wholesaler", "other_retail"]),
+  businessType: z.enum([
+    "mobile_shop",
+    "electronics_store",
+    "grocery_store",
+    "garment_store",
+    "wholesaler",
+    "other_retail",
+  ]),
   ownerName: z.string().trim().min(2, "Enter the owner’s full name.").max(80),
-  mobile: z.string().trim().refine((value) => /^(?:91)?[6-9]\d{9}$/.test(value.replace(/\D/g, "")), "Enter a valid 10-digit Indian mobile number."),
+  mobile: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === "" || /^(?:91)?[6-9]\d{9}$|^\+?[0-9][0-9 -]{8,19}$/.test(value.replace(/\D/g, "").length >= 10 ? value : ""),
+      "Enter a valid phone number."
+    ),
   email: z.string().trim().min(1, "Enter the business email.").email("Enter a valid email address."),
-  address: z.string().trim().min(5, "Enter the shop or business address.").max(160),
-  city: z.string().trim().min(2, "Enter the city."),
-  state: z.string().min(1, "Choose a state."),
-  pinCode: z.string().regex(/^\d{6}$/, "Enter a valid 6-digit PIN code."),
+  address: z.string().trim().max(160),
+  city: z.string().trim().max(80),
+  state: z.string().trim().max(80),
+  pinCode: z
+    .string()
+    .trim()
+    .refine((value) => value === "" || /^\d{6}$/.test(value), "Enter a valid 6-digit PIN code."),
   currency: z.literal("INR"),
-  invoicePrefix: z.string().trim().min(2, "Use at least 2 characters.").max(8, "Use 8 characters or fewer.").regex(/^[A-Za-z0-9-]+$/, "Use only letters, numbers or a hyphen."),
+  invoicePrefix: z
+    .string()
+    .trim()
+    .min(2, "Use at least 2 characters.")
+    .max(8, "Use 8 characters or fewer.")
+    .regex(/^[A-Za-z0-9-]+$/, "Use only letters, numbers or a hyphen."),
   financialYear: z.string().min(1, "Choose a financial year."),
-  lowStockThreshold: z.number().int().min(1, "Threshold must be at least 1.").max(999, "Threshold must be below 1,000."),
+  lowStockThreshold: z
+    .number()
+    .int()
+    .min(1, "Threshold must be at least 1.")
+    .max(999, "Threshold must be below 1,000."),
   enablePaymentReminders: z.boolean(),
   enableStockAlerts: z.boolean(),
 });
@@ -65,187 +94,343 @@ const steps: Array<{ number: StepNumber; title: string; shortTitle: string; icon
   { number: 1, title: "Welcome to AI-BOS", shortTitle: "Welcome", icon: Sparkles },
   { number: 2, title: "Tell us about your business", shortTitle: "Business", icon: Building2 },
   { number: 3, title: "Choose your defaults", shortTitle: "Preferences", icon: Settings2 },
-  { number: 4, title: "Add a useful starting point", shortTitle: "First records", icon: Plus },
+  { number: 4, title: "Add your first records", shortTitle: "First records", icon: Plus },
   { number: 5, title: "Your workspace is ready", shortTitle: "Complete", icon: PartyPopper },
 ];
 
-const businessDetailFields: Array<keyof OnboardingValues> = [
-  "businessName", "businessType", "ownerName", "mobile", "email", "address", "city", "state", "pinCode",
-];
-const preferenceFields: Array<keyof OnboardingValues> = [
-  "currency", "invoicePrefix", "financialYear", "lowStockThreshold", "enablePaymentReminders", "enableStockAlerts",
-];
-
 export function OnboardingWizard() {
+  const { toast } = useToast();
+  const user = useAuthStore((s) => s.user);
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const activeBusiness = useAuthStore((s) => s.activeBusiness);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
+  const switchBusiness = useAuthStore((s) => s.switchBusiness);
+
   const [step, setStep] = useState<StepNumber>(1);
-  const [furthestStep, setFurthestStep] = useState<StepNumber>(1);
-  const [productAdded, setProductAdded] = useState(false);
-  const [customerAdded, setCustomerAdded] = useState(false);
-  const [initialSetupSkipped, setInitialSetupSkipped] = useState(false);
+  const [savingStep, setSavingStep] = useState(false);
+  const [createdProductName, setCreatedProductName] = useState<string | null>(null);
+  const [createdCustomerName, setCreatedCustomerName] = useState<string | null>(null);
+  const [skippedInitialSetup, setSkippedInitialSetup] = useState(false);
+
+  const savedPrefs = readUiPreferences();
+
   const {
     register,
     trigger,
     getValues,
-    formState: { errors },
+    setValue,
+    formState: { errors, dirtyFields },
   } = useForm<OnboardingValues>({
     resolver: zodResolver(onboardingSchema),
     mode: "onTouched",
     defaultValues: {
-      businessName: "Sharma Mobile & Electronics",
+      businessName: activeBusiness?.businessName ?? "",
       businessType: "mobile_shop",
-      ownerName: "Vikram Sharma",
-      mobile: "+91 98765 43210",
-      email: "vikram@sharmamobile.in",
-      address: "Shop 18, Laxmi Market, Near Rajiv Chowk",
-      city: "Jaipur",
-      state: "Rajasthan",
-      pinCode: "302001",
+      ownerName: user?.fullName ?? "",
+      mobile: user?.mobile ?? "",
+      email: user?.email ?? "",
+      address: "",
+      city: "",
+      state: "",
+      pinCode: "",
       currency: "INR",
-      invoicePrefix: "SME",
-      financialYear: "2026-27",
-      lowStockThreshold: 8,
+      invoicePrefix: "INV-",
+      financialYear: savedPrefs.financialYear,
+      lowStockThreshold: savedPrefs.lowStockThreshold,
       enablePaymentReminders: true,
       enableStockAlerts: true,
     },
   });
 
-  const setupReady = productAdded || customerAdded || initialSetupSkipped;
+  useEffect(() => {
+    if (user) {
+      if (!dirtyFields.ownerName && user.fullName) setValue("ownerName", user.fullName);
+      if (!dirtyFields.email && user.email) setValue("email", user.email);
+      if (!dirtyFields.mobile && user.mobile) setValue("mobile", user.mobile);
+    }
+    if (activeBusiness && !dirtyFields.businessName && activeBusiness.businessName) {
+      setValue("businessName", activeBusiness.businessName);
+    }
+  }, [user, activeBusiness, dirtyFields, setValue]);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!activeBusinessId) return;
+
+    Promise.allSettled([
+      apiClient.businesses.get(activeBusinessId),
+      apiClient.notificationPreferences.get(activeBusinessId),
+    ]).then(([bizResult, notifResult]) => {
+      if (!mounted) return;
+      if (bizResult.status === "fulfilled") {
+        const biz = bizResult.value;
+        if (!dirtyFields.businessName) setValue("businessName", biz.name);
+        if (!dirtyFields.mobile && biz.phone) setValue("mobile", biz.phone);
+        if (!dirtyFields.address && biz.address) setValue("address", biz.address);
+        if (!dirtyFields.invoicePrefix && biz.invoicePrefix) {
+          setValue("invoicePrefix", biz.invoicePrefix);
+        }
+      }
+      if (notifResult.status === "fulfilled") {
+        setValue("enablePaymentReminders", notifResult.value.paymentRemindersEnabled);
+        setValue("enableStockAlerts", notifResult.value.stockAlertsEnabled);
+      }
+    });
+
+    return () => {
+      mounted = false;
+    };
+  }, [activeBusinessId, dirtyFields, setValue]);
+
   const currentStep = steps[step - 1];
+  const progressValue = (step / steps.length) * 100;
 
-  async function advance() {
-    let valid = true;
-    if (step === 2) valid = await trigger(businessDetailFields, { shouldFocus: true });
-    if (step === 3) valid = await trigger(preferenceFields, { shouldFocus: true });
-    if (step === 4 && !setupReady) return;
-    if (!valid || step === 5) return;
+  async function saveBusinessStep(): Promise<boolean> {
+    const valid = await trigger([
+      "businessName",
+      "businessType",
+      "ownerName",
+      "mobile",
+      "email",
+      "address",
+      "city",
+      "state",
+      "pinCode",
+    ]);
+    if (!valid) return false;
 
-    const nextStep = (step + 1) as StepNumber;
-    setStep(nextStep);
-    setFurthestStep((current) => Math.max(current, nextStep) as StepNumber);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const values = getValues();
+    const combinedAddress = [values.address, values.city, values.state, values.pinCode]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(", ");
+
+    setSavingStep(true);
+    try {
+      if (user && values.ownerName.trim() !== user.fullName) {
+        await apiClient.auth.updateProfile({
+          fullName: values.ownerName.trim(),
+          mobile: values.mobile.trim() ? values.mobile.trim() : null,
+        });
+      }
+
+      if (activeBusinessId) {
+        await apiClient.businesses.update(activeBusinessId, {
+          name: values.businessName.trim(),
+          phone: values.mobile.trim() || undefined,
+          address: combinedAddress || undefined,
+          invoicePrefix: values.invoicePrefix.trim(),
+        });
+      } else {
+        const created = await apiClient.businesses.create({
+          name: values.businessName.trim(),
+          phone: values.mobile.trim() || undefined,
+          address: combinedAddress || undefined,
+          currency: "INR",
+          invoicePrefix: values.invoicePrefix.trim(),
+        });
+        await refreshProfile();
+        switchBusiness(created.id);
+      }
+      return true;
+    } catch (error) {
+      toast({
+        title: "Could not save business details",
+        description:
+          error instanceof Error ? error.message : "Please verify your details and try again.",
+        variant: "error",
+      });
+      return false;
+    } finally {
+      setSavingStep(false);
+    }
+  }
+
+  async function savePreferencesStep(): Promise<boolean> {
+    const valid = await trigger([
+      "currency",
+      "invoicePrefix",
+      "financialYear",
+      "lowStockThreshold",
+      "enablePaymentReminders",
+      "enableStockAlerts",
+    ]);
+    if (!valid) return false;
+
+    const values = getValues();
+    setSavingStep(true);
+    try {
+      saveUiPreferences({
+        financialYear: values.financialYear,
+        lowStockThreshold: values.lowStockThreshold,
+      });
+
+      if (activeBusinessId) {
+        await Promise.all([
+          apiClient.businesses.update(activeBusinessId, {
+            invoicePrefix: values.invoicePrefix.trim(),
+          }),
+          apiClient.notificationPreferences.update(activeBusinessId, {
+            paymentRemindersEnabled: values.enablePaymentReminders,
+            stockAlertsEnabled: values.enableStockAlerts,
+          }),
+        ]);
+      }
+      return true;
+    } catch (error) {
+      toast({
+        title: "Could not save preferences",
+        description:
+          error instanceof Error ? error.message : "Please review your workspace defaults and retry.",
+        variant: "error",
+      });
+      return false;
+    } finally {
+      setSavingStep(false);
+    }
+  }
+
+  async function goNext() {
+    if (step === 2) {
+      const ok = await saveBusinessStep();
+      if (!ok) return;
+    }
+    if (step === 3) {
+      const ok = await savePreferencesStep();
+      if (!ok) return;
+    }
+    if (step === 4) {
+      await refreshProfile();
+    }
+    if (step < 5) {
+      setStep((step + 1) as StepNumber);
+    }
   }
 
   function goBack() {
-    if (step === 1) return;
-    setStep((step - 1) as StepNumber);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (step > 1) setStep((step - 1) as StepNumber);
   }
 
-  function goToStep(nextStep: StepNumber) {
-    if (nextStep > furthestStep) return;
-    setStep(nextStep);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function addProduct() {
-    setProductAdded(true);
-    setInitialSetupSkipped(false);
-  }
-
-  function addCustomer() {
-    setCustomerAdded(true);
-    setInitialSetupSkipped(false);
-  }
-
-  function skipInitialSetup() {
-    setProductAdded(false);
-    setCustomerAdded(false);
-    setInitialSetupSkipped(true);
-  }
+  const values = getValues();
 
   return (
-    <div>
-      <div className="mb-7 grid gap-4 lg:grid-cols-[15rem_1fr] lg:items-end">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Step {step} of {steps.length}</p>
-          <h1 className="mt-2 text-2xl font-bold tracking-[-0.035em] sm:text-3xl" aria-live="polite">{currentStep.title}</h1>
+    <div className="mx-auto w-full max-w-4xl">
+      <div className="mb-6 rounded-2xl border border-border bg-card/90 p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">
+              Step {step} of {steps.length} · {currentStep.shortTitle}
+            </p>
+            <h1 className="mt-1 text-xl font-bold tracking-tight sm:text-2xl">
+              {currentStep.title}
+            </h1>
+          </div>
+          <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold tabular-nums text-primary">
+            {Math.round(progressValue)}% ready
+          </span>
         </div>
-        <Progress value={step} max={steps.length} label="Business setup progress" showValue valueLabel={`${step} of ${steps.length} steps`} />
+
+        <Progress aria-label="Setup progress" className="mt-4" value={progressValue} />
+
+        <ol className="mt-4 grid grid-cols-5 gap-2" aria-label="Onboarding steps">
+          {steps.map((item) => {
+            const done = item.number < step;
+            const active = item.number === step;
+            const StepIcon = done ? Check : item.icon;
+            return (
+              <li
+                key={item.number}
+                className={cn(
+                  "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs font-medium",
+                  active
+                    ? "border-primary/40 bg-primary-soft/60 text-primary"
+                    : done
+                      ? "border-success/25 bg-success-soft/50 text-success"
+                      : "border-border bg-background/60 text-muted-foreground"
+                )}
+              >
+                <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-card">
+                  <StepIcon className="size-3.5" aria-hidden="true" />
+                </span>
+                <span className="hidden truncate sm:inline">{item.shortTitle}</span>
+              </li>
+            );
+          })}
+        </ol>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <nav className="rounded-2xl border border-border bg-card p-3 shadow-card lg:sticky lg:top-6 lg:self-start" aria-label="Onboarding steps">
-          <ol className="grid grid-cols-5 gap-1 lg:grid-cols-1">
-            {steps.map((item) => {
-              const StepIcon = item.icon;
-              const current = item.number === step;
-              const complete = item.number < furthestStep || step === 5;
-              const enabled = item.number <= furthestStep;
+      <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
+        <div className="p-6 sm:p-8 lg:p-10">
+          {step === 1 ? <WelcomeStep /> : null}
+          {step === 2 ? <BusinessDetailsStep register={register} errors={errors} /> : null}
+          {step === 3 ? <PreferencesStep register={register} errors={errors} /> : null}
+          {step === 4 ? (
+            <InitialSetupStep
+              businessId={activeBusinessId}
+              lowStockThreshold={values.lowStockThreshold || 10}
+              createdProductName={createdProductName}
+              createdCustomerName={createdCustomerName}
+              skipped={skippedInitialSetup}
+              onProductCreated={(name) => {
+                setCreatedProductName(name);
+                setSkippedInitialSetup(false);
+              }}
+              onCustomerCreated={(name) => {
+                setCreatedCustomerName(name);
+                setSkippedInitialSetup(false);
+              }}
+              onSkip={() => {
+                setSkippedInitialSetup(true);
+                setStep(5);
+              }}
+            />
+          ) : null}
+          {step === 5 ? (
+            <CompletionStep
+              values={values}
+              createdProductName={createdProductName}
+              createdCustomerName={createdCustomerName}
+            />
+          ) : null}
+        </div>
 
-              return (
-                <li key={item.number}>
-                  <button
-                    type="button"
-                    onClick={() => goToStep(item.number)}
-                    disabled={!enabled}
-                    aria-current={current ? "step" : undefined}
-                    className={cn(
-                      "flex min-h-12 w-full items-center justify-center gap-3 rounded-xl px-2 text-left transition-colors lg:justify-start lg:px-3",
-                      current && "bg-primary-soft text-primary",
-                      !current && enabled && "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      !enabled && "cursor-not-allowed text-border-strong",
-                    )}
-                  >
-                    <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg border", current ? "border-primary/20 bg-card" : complete ? "border-success/20 bg-success-soft text-success" : "border-border bg-background")}>
-                      {complete && !current ? <Check className="size-4" aria-hidden="true" /> : <StepIcon className="size-4" aria-hidden="true" />}
-                    </span>
-                    <span className="hidden min-w-0 lg:block"><span className="block text-[10px] font-semibold uppercase tracking-wider opacity-65">Step {item.number}</span><span className="mt-0.5 block truncate text-xs font-semibold">{item.shortTitle}</span></span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-
-        <form
-          className="overflow-hidden rounded-2xl border border-border bg-card shadow-card"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void advance();
-          }}
-        >
-          <div className="min-h-[30rem] p-5 sm:p-8 lg:p-10">
-            {step === 1 ? <WelcomeStep /> : null}
-            {step === 2 ? <BusinessDetailsStep register={register} errors={errors} /> : null}
-            {step === 3 ? <PreferencesStep register={register} errors={errors} /> : null}
-            {step === 4 ? (
-              <InitialSetupStep
-                productAdded={productAdded}
-                customerAdded={customerAdded}
-                skipped={initialSetupSkipped}
-                onAddProduct={addProduct}
-                onAddCustomer={addCustomer}
-                onSkip={skipInitialSetup}
-              />
-            ) : null}
-            {step === 5 ? (
-              <CompletionStep
-                values={getValues()}
-                productAdded={productAdded}
-                customerAdded={customerAdded}
-                skipped={initialSetupSkipped}
-              />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/30 px-6 py-4 sm:px-8">
+          <div>
+            {step > 1 && step < 5 ? (
+              <Button leadingIcon={ArrowLeft} type="button" variant="outline" onClick={goBack}>
+                Back
+              </Button>
+            ) : step === 1 ? (
+              <Button asChild variant="ghost">
+                <Link href="/dashboard">Skip setup for now</Link>
+              </Button>
             ) : null}
           </div>
 
-          <div className="flex flex-col-reverse gap-3 border-t border-border bg-muted/35 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-            {step > 1 ? (
-              <Button type="button" variant="ghost" className="rounded-xl" leadingIcon={ArrowLeft} onClick={goBack}>Back</Button>
-            ) : (
-              <span className="hidden sm:block" />
-            )}
+          <div className="flex items-center gap-3">
             {step < 5 ? (
-              <div className="sm:text-right">
-                {step === 4 && !setupReady ? <p className="mb-2 text-xs text-warning">Add a first record or choose “Skip for now” to continue.</p> : null}
-                <Button type="submit" size="lg" className="w-full rounded-xl sm:w-auto" disabled={step === 4 && !setupReady} trailingIcon={ArrowRight}>
-                  {step === 1 ? "Start setup" : step === 4 ? "Finish setup" : "Continue"}
-                </Button>
-              </div>
+              <Button
+                trailingIcon={ArrowRight}
+                type="button"
+                isLoading={savingStep}
+                loadingText="Saving…"
+                onClick={goNext}
+              >
+                {step === 1
+                  ? "Get started"
+                  : step === 4
+                    ? "Finish setup"
+                    : "Save & continue"}
+              </Button>
             ) : (
-              <Button asChild size="lg" className="rounded-xl"><Link href="/dashboard">Open dashboard<ArrowRight className="size-4" aria-hidden="true" /></Link></Button>
+              <Button asChild leadingIcon={Rocket}>
+                <Link href="/dashboard" onClick={() => void refreshProfile()}>
+                  Open dashboard
+                </Link>
+              </Button>
             )}
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );
@@ -253,45 +438,150 @@ export function OnboardingWizard() {
 
 function WelcomeStep() {
   return (
-    <div className="grid h-full gap-9 lg:grid-cols-[1fr_0.9fr] lg:items-center">
+    <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
       <div>
-        <span className="grid size-14 place-items-center rounded-2xl bg-primary-soft text-primary"><Rocket className="size-7" aria-hidden="true" /></span>
-        <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.04em] sm:text-4xl">Let’s build a useful workspace—not a complicated one.</h2>
-        <p className="mt-4 max-w-xl text-base leading-7 text-muted-foreground">AI-BOS helps you manage the daily flow from customer and product to order, invoice and payment. These five short steps set sensible defaults for that work.</p>
-        <div className="mt-6 flex flex-wrap gap-3 text-xs font-medium text-muted-foreground">
-          <span className="rounded-full bg-muted px-3 py-2">About 3 minutes</span>
-          <span className="rounded-full bg-muted px-3 py-2">Change settings later</span>
-          <span className="rounded-full bg-muted px-3 py-2">No payment needed</span>
+        <span className="inline-flex items-center gap-2 rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
+          <Sparkles className="size-3.5" aria-hidden="true" />
+          2-minute guided setup
+        </span>
+        <h2 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
+          Set up your shop in minutes, not days.
+        </h2>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
+          AI-BOS stores your real business profile, invoice numbering defaults, stock alerts,
+          and optional starter records directly in your workspace.
+        </p>
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-3">
+          {[
+            { icon: Store, title: "Business details", body: "Name, address & invoice numbering." },
+            { icon: Settings2, title: "Smart defaults", body: "Reminders and stock alerts." },
+            { icon: Package, title: "Starter records", body: "Add your first product or customer." },
+          ].map((item) => (
+            <div key={item.title} className="rounded-2xl border border-border bg-background/70 p-4">
+              <item.icon className="size-5 text-primary" aria-hidden="true" />
+              <p className="mt-3 text-sm font-semibold">{item.title}</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.body}</p>
+            </div>
+          ))}
         </div>
       </div>
-      <div className="grid gap-3">
-        {[
-          { icon: Users, title: "Know every customer balance", detail: "Invoices, payments and notes stay connected." },
-          { icon: Package, title: "See stock before it becomes urgent", detail: "Set a default alert threshold for your products." },
-          { icon: Sparkles, title: "Ask questions in everyday language", detail: "AI uses the business records in your workspace." },
-        ].map((item) => {
-          const ItemIcon = item.icon;
-          return <div className="flex items-start gap-4 rounded-2xl border border-border bg-background p-4" key={item.title}><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary-soft text-secondary"><ItemIcon className="size-5" aria-hidden="true" /></span><div><h3 className="text-sm font-semibold">{item.title}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{item.detail}</p></div></div>;
-        })}
+
+      <div className="rounded-2xl border border-border bg-muted/40 p-5">
+        <p className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
+          What your workspace includes
+        </p>
+        <ul className="mt-4 space-y-3 text-sm">
+          {[
+            "Customer credit tracking and due alerts",
+            "Inventory monitoring with reorder points",
+            "Order-to-invoice-to-payment workflow",
+            "PDF invoices backed by object storage",
+          ].map((point) => (
+            <li key={point} className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
 }
 
+interface StepFormProps {
+  register: UseFormRegister<OnboardingValues>;
+  errors: FieldErrors<OnboardingValues>;
+}
+
 function BusinessDetailsStep({ register, errors }: StepFormProps) {
   return (
-    <div>
-      <StepIntro icon={Store} title="Business details" description="These details identify your workspace and appear where relevant on business records." />
-      <div className="mt-8 grid gap-5 sm:grid-cols-2">
-        <Field><FieldLabel htmlFor="onboarding-business-name" required>Business name</FieldLabel><Input id="onboarding-business-name" autoComplete="organization" invalid={Boolean(errors.businessName)} aria-describedby={errors.businessName ? "onboarding-business-name-error" : undefined} {...register("businessName")} />{errors.businessName ? <FieldError id="onboarding-business-name-error">{errors.businessName.message}</FieldError> : null}</Field>
-        <Field><FieldLabel htmlFor="onboarding-business-type" required>Business type</FieldLabel><NativeSelect id="onboarding-business-type" invalid={Boolean(errors.businessType)} {...register("businessType")}><option value="mobile_shop">Mobile shop</option><option value="electronics_store">Electronics store</option><option value="grocery_store">Grocery store</option><option value="garment_store">Garment store</option><option value="wholesaler">Wholesaler</option><option value="other_retail">Other retail business</option></NativeSelect></Field>
-        <Field><FieldLabel htmlFor="onboarding-owner-name" required>Owner name</FieldLabel><Input id="onboarding-owner-name" autoComplete="name" invalid={Boolean(errors.ownerName)} aria-describedby={errors.ownerName ? "onboarding-owner-name-error" : undefined} {...register("ownerName")} />{errors.ownerName ? <FieldError id="onboarding-owner-name-error">{errors.ownerName.message}</FieldError> : null}</Field>
-        <Field><FieldLabel htmlFor="onboarding-mobile" required>Mobile number</FieldLabel><Input id="onboarding-mobile" autoComplete="tel" inputMode="tel" invalid={Boolean(errors.mobile)} aria-describedby={errors.mobile ? "onboarding-mobile-error" : undefined} {...register("mobile")} />{errors.mobile ? <FieldError id="onboarding-mobile-error">{errors.mobile.message}</FieldError> : null}</Field>
-        <Field className="sm:col-span-2"><FieldLabel htmlFor="onboarding-email" required>Business email</FieldLabel><Input id="onboarding-email" autoComplete="email" inputMode="email" type="email" invalid={Boolean(errors.email)} aria-describedby={errors.email ? "onboarding-email-error" : undefined} {...register("email")} />{errors.email ? <FieldError id="onboarding-email-error">{errors.email.message}</FieldError> : null}</Field>
-        <Field className="sm:col-span-2"><FieldLabel htmlFor="onboarding-address" required>Address</FieldLabel><Input id="onboarding-address" autoComplete="street-address" invalid={Boolean(errors.address)} aria-describedby={errors.address ? "onboarding-address-error" : undefined} {...register("address")} />{errors.address ? <FieldError id="onboarding-address-error">{errors.address.message}</FieldError> : null}</Field>
-        <Field><FieldLabel htmlFor="onboarding-city" required>City</FieldLabel><Input id="onboarding-city" autoComplete="address-level2" invalid={Boolean(errors.city)} aria-describedby={errors.city ? "onboarding-city-error" : undefined} {...register("city")} />{errors.city ? <FieldError id="onboarding-city-error">{errors.city.message}</FieldError> : null}</Field>
-        <Field><FieldLabel htmlFor="onboarding-state" required>State</FieldLabel><NativeSelect id="onboarding-state" autoComplete="address-level1" invalid={Boolean(errors.state)} aria-describedby={errors.state ? "onboarding-state-error" : undefined} {...register("state")}><option value="">Choose state</option><option>Rajasthan</option><option>Delhi</option><option>Gujarat</option><option>Maharashtra</option><option>Karnataka</option><option>Tamil Nadu</option><option>Uttar Pradesh</option><option>West Bengal</option><option value="Other">Other state or union territory</option></NativeSelect>{errors.state ? <FieldError id="onboarding-state-error">{errors.state.message}</FieldError> : null}</Field>
-        <Field><FieldLabel htmlFor="onboarding-pin" required>PIN code</FieldLabel><Input id="onboarding-pin" autoComplete="postal-code" inputMode="numeric" maxLength={6} invalid={Boolean(errors.pinCode)} aria-describedby={errors.pinCode ? "onboarding-pin-error" : undefined} {...register("pinCode")} />{errors.pinCode ? <FieldError id="onboarding-pin-error">{errors.pinCode.message}</FieldError> : null}</Field>
+    <div className="space-y-5">
+      <StepIntro
+        icon={Building2}
+        title="Shop or company details"
+        description="These details appear on invoices and customer receipts."
+      />
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="ob-business" required>
+            Business name
+          </FieldLabel>
+          <Input id="ob-business" invalid={Boolean(errors.businessName)} {...register("businessName")} />
+          {errors.businessName ? <FieldError>{errors.businessName.message}</FieldError> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-type" required>
+            Business type
+          </FieldLabel>
+          <NativeSelect id="ob-type" {...register("businessType")}>
+            <option value="mobile_shop">Mobile &amp; Accessories Shop</option>
+            <option value="electronics_store">Electronics &amp; Appliances</option>
+            <option value="grocery_store">Grocery &amp; Kirana</option>
+            <option value="garment_store">Garments &amp; Footwear</option>
+            <option value="wholesaler">Wholesale &amp; Distribution</option>
+            <option value="other_retail">Other Retail / Service</option>
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-owner" required>
+            Owner full name
+          </FieldLabel>
+          <Input id="ob-owner" invalid={Boolean(errors.ownerName)} {...register("ownerName")} />
+          {errors.ownerName ? <FieldError>{errors.ownerName.message}</FieldError> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-mobile" optional>
+            Mobile number
+          </FieldLabel>
+          <Input id="ob-mobile" placeholder="+91 9876543210" invalid={Boolean(errors.mobile)} {...register("mobile")} />
+          {errors.mobile ? <FieldError>{errors.mobile.message}</FieldError> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-email" required>
+            Business email
+          </FieldLabel>
+          <Input id="ob-email" type="email" invalid={Boolean(errors.email)} {...register("email")} />
+          {errors.email ? <FieldError>{errors.email.message}</FieldError> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-address" optional>
+            Shop address
+          </FieldLabel>
+          <Input id="ob-address" placeholder="Street, area or market name" invalid={Boolean(errors.address)} {...register("address")} />
+          {errors.address ? <FieldError>{errors.address.message}</FieldError> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-city" optional>
+            City
+          </FieldLabel>
+          <Input id="ob-city" invalid={Boolean(errors.city)} {...register("city")} />
+          {errors.city ? <FieldError>{errors.city.message}</FieldError> : null}
+        </Field>
+        <div className="grid grid-cols-2 gap-4">
+          <Field>
+            <FieldLabel htmlFor="ob-state" optional>
+              State
+            </FieldLabel>
+            <NativeSelect id="ob-state" {...register("state")}>
+              <option value="">Select state</option>
+              <option value="Rajasthan">Rajasthan</option>
+              <option value="Maharashtra">Maharashtra</option>
+              <option value="Gujarat">Gujarat</option>
+              <option value="Delhi">Delhi</option>
+              <option value="Karnataka">Karnataka</option>
+              <option value="Uttar Pradesh">Uttar Pradesh</option>
+              <option value="Other">Other state / UT</option>
+            </NativeSelect>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="ob-pin" optional>
+              PIN code
+            </FieldLabel>
+            <Input id="ob-pin" inputMode="numeric" invalid={Boolean(errors.pinCode)} {...register("pinCode")} />
+            {errors.pinCode ? <FieldError>{errors.pinCode.message}</FieldError> : null}
+          </Field>
+        </div>
       </div>
     </div>
   );
@@ -299,90 +589,404 @@ function BusinessDetailsStep({ register, errors }: StepFormProps) {
 
 function PreferencesStep({ register, errors }: StepFormProps) {
   return (
-    <div>
-      <StepIntro icon={Settings2} title="Business preferences" description="Choose the defaults AI-BOS will use when you create records. Every setting can be changed later." />
-      <div className="mt-8 grid gap-5 sm:grid-cols-2">
-        <Field><FieldLabel htmlFor="onboarding-currency" required>Default currency</FieldLabel><NativeSelect id="onboarding-currency" {...register("currency")}><option value="INR">INR — Indian Rupee (₹)</option></NativeSelect></Field>
-        <Field><FieldLabel htmlFor="onboarding-prefix" required>Invoice prefix</FieldLabel><Input id="onboarding-prefix" className="uppercase" maxLength={8} invalid={Boolean(errors.invoicePrefix)} aria-describedby={errors.invoicePrefix ? "onboarding-prefix-error" : "onboarding-prefix-help"} {...register("invoicePrefix")} />{errors.invoicePrefix ? <FieldError id="onboarding-prefix-error">{errors.invoicePrefix.message}</FieldError> : <p className="text-xs text-muted-foreground" id="onboarding-prefix-help">Example: SME-1042</p>}</Field>
-        <Field><FieldLabel htmlFor="onboarding-year" required>Financial year</FieldLabel><NativeSelect id="onboarding-year" invalid={Boolean(errors.financialYear)} {...register("financialYear")}><option value="2026-27">2026–27 (April to March)</option><option value="2025-26">2025–26 (April to March)</option><option value="calendar">Calendar year</option></NativeSelect></Field>
-        <Field><FieldLabel htmlFor="onboarding-threshold" required>Default low-stock threshold</FieldLabel><Input id="onboarding-threshold" min={1} max={999} type="number" inputMode="numeric" invalid={Boolean(errors.lowStockThreshold)} aria-describedby={errors.lowStockThreshold ? "onboarding-threshold-error" : "onboarding-threshold-help"} {...register("lowStockThreshold", { valueAsNumber: true })} />{errors.lowStockThreshold ? <FieldError id="onboarding-threshold-error">{errors.lowStockThreshold.message}</FieldError> : <p className="text-xs text-muted-foreground" id="onboarding-threshold-help">Used for new products unless you set a product-specific value.</p>}</Field>
+    <div className="space-y-6">
+      <StepIntro
+        icon={Settings2}
+        title="Currency, invoice prefix and alerts"
+        description="You can adjust any of these later in Business or Notification Settings."
+      />
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="ob-currency">Currency</FieldLabel>
+          <NativeSelect id="ob-currency" disabled {...register("currency")}>
+            <option value="INR">Indian Rupee (₹ INR)</option>
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-prefix" required>
+            Invoice number prefix
+          </FieldLabel>
+          <Input id="ob-prefix" invalid={Boolean(errors.invoicePrefix)} {...register("invoicePrefix")} />
+          {errors.invoicePrefix ? <FieldError>{errors.invoicePrefix.message}</FieldError> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-fy" required>
+            Financial year
+          </FieldLabel>
+          <NativeSelect id="ob-fy" {...register("financialYear")}>
+            <option value="2026-2027">2026–2027 (Apr–Mar)</option>
+            <option value="2025-2026">2025–2026 (Apr–Mar)</option>
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="ob-stock" required>
+            Default low-stock threshold
+          </FieldLabel>
+          <Input
+            id="ob-stock"
+            type="number"
+            inputMode="numeric"
+            invalid={Boolean(errors.lowStockThreshold)}
+            {...register("lowStockThreshold", { valueAsNumber: true })}
+          />
+          {errors.lowStockThreshold ? <FieldError>{errors.lowStockThreshold.message}</FieldError> : null}
+        </Field>
       </div>
-      <div className="mt-7 grid gap-3 sm:grid-cols-2">
-        <PreferenceToggle id="onboarding-reminders" icon={IndianRupee} title="Payment reminders" description="Notify you when balances are due or overdue." registration={register("enablePaymentReminders")} />
-        <PreferenceToggle id="onboarding-alerts" icon={BellRing} title="Stock alerts" description="Notify you when a product reaches its threshold." registration={register("enableStockAlerts")} />
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <PreferenceToggle
+          id="ob-reminders"
+          icon={BellRing}
+          title="Overdue payment reminders"
+          description="Enable payment reminder alerts when invoices pass their due date."
+          registration={register("enablePaymentReminders")}
+        />
+        <PreferenceToggle
+          id="ob-alerts"
+          icon={Gauge}
+          title="Low-stock reorder alerts"
+          description="Highlight products when stock falls to the reorder threshold."
+          registration={register("enableStockAlerts")}
+        />
       </div>
     </div>
   );
 }
 
-function InitialSetupStep({ productAdded, customerAdded, skipped, onAddProduct, onAddCustomer, onSkip }: { productAdded: boolean; customerAdded: boolean; skipped: boolean; onAddProduct: () => void; onAddCustomer: () => void; onSkip: () => void }) {
-  return (
-    <div>
-      <StepIntro icon={Plus} title="Add a useful starting point" description="A first product or customer makes the dashboard more useful immediately. These demo actions add realistic sample records." />
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        <SetupCard icon={Package} title="Add first product" description="boAt Rockerz 255 Pro+ Earphones · ₹1,499 · opening stock 20" complete={productAdded} onClick={onAddProduct} action="Add sample product" />
-        <SetupCard icon={UserPlus} title="Add first customer" description="Rahul Sharma · +91 98765 21043 · opening balance ₹0" complete={customerAdded} onClick={onAddCustomer} action="Add sample customer" />
-      </div>
-      <div className={cn("mt-5 rounded-2xl border p-5", skipped ? "border-primary bg-primary-soft" : "border-border bg-background")}>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><h3 className="text-sm font-semibold">Skip and explore the dashboard</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">You can add your own products and customers from Quick Create at any time.</p></div>
-          <Button type="button" variant={skipped ? "soft" : "outline"} className="rounded-xl" onClick={onSkip}>{skipped ? <><Check className="size-4" aria-hidden="true" />Selected</> : "Skip for now"}</Button>
-        </div>
-      </div>
-      {(productAdded || customerAdded) ? <div className="mt-5 rounded-xl border border-success/20 bg-success-soft p-4 text-sm text-success" role="status">Sample records added to this onboarding preview. Continue when you are ready.</div> : null}
-    </div>
-  );
-}
+function InitialSetupStep({
+  businessId,
+  lowStockThreshold,
+  createdProductName,
+  createdCustomerName,
+  skipped,
+  onProductCreated,
+  onCustomerCreated,
+  onSkip,
+}: {
+  businessId: string | null;
+  lowStockThreshold: number;
+  createdProductName: string | null;
+  createdCustomerName: string | null;
+  skipped: boolean;
+  onProductCreated: (name: string) => void;
+  onCustomerCreated: (name: string) => void;
+  onSkip: () => void;
+}) {
+  const { toast } = useToast();
 
-function CompletionStep({ values, productAdded, customerAdded, skipped }: { values: OnboardingValues; productAdded: boolean; customerAdded: boolean; skipped: boolean }) {
-  const businessTypeLabel = { mobile_shop: "Mobile shop", electronics_store: "Electronics store", grocery_store: "Grocery store", garment_store: "Garment store", wholesaler: "Wholesaler", other_retail: "Other retail business" }[values.businessType];
+  const [productName, setProductName] = useState("");
+  const [productSku, setProductSku] = useState("");
+  const [productPrice, setProductPrice] = useState("");
+  const [productStock, setProductStock] = useState("10");
+  const [creatingProduct, setCreatingProduct] = useState(false);
+
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
+
+  async function handleCreateProduct(event: React.FormEvent) {
+    event.preventDefault();
+    if (!businessId) return;
+
+    const trimmedName = productName.trim();
+    const trimmedSku = productSku.trim();
+    const numericPrice = Number(productPrice);
+    const numericStock = Number(productStock || "0");
+
+    if (trimmedName.length < 2 || !trimmedSku || !Number.isFinite(numericPrice) || numericPrice < 0) {
+      toast({
+        title: "Check product fields",
+        description: "Enter a product name, SKU, and valid price.",
+        variant: "error",
+      });
+      return;
+    }
+
+    setCreatingProduct(true);
+    try {
+      const created = await apiClient.products.create(businessId, {
+        name: trimmedName,
+        sku: trimmedSku,
+        salePriceMinor: Math.round(numericPrice * 100),
+        costPriceMinor: 0,
+        initialStock: Number.isFinite(numericStock) && numericStock >= 0 ? Math.floor(numericStock) : 0,
+        reorderLevel: lowStockThreshold,
+      });
+      onProductCreated(created.name);
+      toast({
+        title: "Product created",
+        description: `${created.name} is now in your live product catalog.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Unable to create product",
+        description:
+          error instanceof ApiError || error instanceof Error
+            ? error.message
+            : "Please verify the product details.",
+        variant: "error",
+      });
+    } finally {
+      setCreatingProduct(false);
+    }
+  }
+
+  async function handleCreateCustomer(event: React.FormEvent) {
+    event.preventDefault();
+    if (!businessId) return;
+
+    const trimmedName = customerName.trim();
+    if (trimmedName.length < 2) {
+      toast({
+        title: "Enter customer name",
+        description: "Customer name must be at least 2 characters.",
+        variant: "error",
+      });
+      return;
+    }
+
+    setCreatingCustomer(true);
+    try {
+      const created = await apiClient.customers.create(businessId, {
+        name: trimmedName,
+        phone: customerPhone.trim() || undefined,
+      });
+      onCustomerCreated(created.name);
+      toast({
+        title: "Customer created",
+        description: `${created.name} has been added to your workspace.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Unable to create customer",
+        description: error instanceof Error ? error.message : "Please verify customer details.",
+        variant: "error",
+      });
+    } finally {
+      setCreatingCustomer(false);
+    }
+  }
+
   return (
-    <div>
-      <div className="mx-auto max-w-2xl text-center">
-        <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-success-soft text-success"><PartyPopper className="size-8" aria-hidden="true" /></span>
-        <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-success">Setup complete</p>
-        <h2 className="mt-3 text-balance text-3xl font-bold tracking-[-0.04em] sm:text-4xl">{values.businessName} is ready to work.</h2>
-        <p className="mt-4 text-base leading-7 text-muted-foreground">Your {businessTypeLabel.toLowerCase()} workspace now has the defaults needed for customers, stock, invoices, payments and AI-assisted insights.</p>
-      </div>
-      <div className="mx-auto mt-8 grid max-w-3xl gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="rounded-2xl border border-border bg-background p-5">
-          <h3 className="text-sm font-semibold">Setup checklist</h3>
-          <ul className="mt-4 space-y-3">
-            {[
-              "Account email verified",
-              `Business profile completed for ${values.city}, ${values.state}`,
-              `Invoice prefix set to ${values.invoicePrefix.toUpperCase()}`,
-              `Low-stock threshold set to ${values.lowStockThreshold} units`,
-              productAdded ? "First product added" : customerAdded ? "First customer added" : skipped ? "Initial records skipped for now" : "Initial setup reviewed",
-            ].map((item) => <li className="flex items-start gap-3 text-sm" key={item}><span className="grid size-5 shrink-0 place-items-center rounded-full bg-success-soft text-success"><Check className="size-3" aria-hidden="true" /></span>{item}</li>)}
-          </ul>
+    <div className="space-y-6">
+      <StepIntro
+        icon={Plus}
+        title="Add your first real records (optional)"
+        description="Save your first product and customer directly into your workspace, or skip for now and add them later."
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div
+          className={cn(
+            "flex flex-col justify-between rounded-2xl border p-5",
+            createdProductName ? "border-success/35 bg-success-soft/35" : "border-border bg-background/60"
+          )}
+        >
+          <div>
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
+                <Package className="size-5" aria-hidden="true" />
+              </span>
+              <p className="font-semibold">Add first product</p>
+            </div>
+            {createdProductName ? (
+              <p className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-success">
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                Saved: {createdProductName}
+              </p>
+            ) : (
+              <form onSubmit={handleCreateProduct} className="mt-4 space-y-3">
+                <Input
+                  placeholder="Product name"
+                  value={productName}
+                  onChange={(e) => setProductName(e.target.value)}
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <Input
+                    placeholder="SKU"
+                    value={productSku}
+                    onChange={(e) => setProductSku(e.target.value)}
+                  />
+                  <Input
+                    type="number"
+                    min="0"
+                    placeholder="Price ₹"
+                    value={productPrice}
+                    onChange={(e) => setProductPrice(e.target.value)}
+                  />
+                  <Input
+                    type="number"
+                    min="0"
+                    placeholder="Stock"
+                    value={productStock}
+                    onChange={(e) => setProductStock(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  isLoading={creatingProduct}
+                  loadingText="Saving…"
+                  disabled={!businessId}
+                >
+                  Save product
+                </Button>
+              </form>
+            )}
+          </div>
         </div>
-        <div className="rounded-2xl border border-primary/15 bg-primary-soft p-5">
-          <Gauge className="size-6 text-primary" aria-hidden="true" />
-          <h3 className="mt-4 text-sm font-semibold">Your first dashboard</h3>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">Start with Quick Create, review inventory alerts or ask AI-BOS what to set up next.</p>
-          <div className="mt-5 space-y-2 text-xs font-medium">
-            <div className="flex items-center gap-2"><FileText className="size-4 text-primary" aria-hidden="true" />Create an invoice</div>
-            <div className="flex items-center gap-2"><CircleUserRound className="size-4 text-primary" aria-hidden="true" />Add a real customer</div>
-            <div className="flex items-center gap-2"><Sparkles className="size-4 text-primary" aria-hidden="true" />Ask for setup guidance</div>
+
+        <div
+          className={cn(
+            "flex flex-col justify-between rounded-2xl border p-5",
+            createdCustomerName ? "border-success/35 bg-success-soft/35" : "border-border bg-background/60"
+          )}
+        >
+          <div>
+            <div className="flex items-center gap-3">
+              <span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary">
+                <UserPlus className="size-5" aria-hidden="true" />
+              </span>
+              <p className="font-semibold">Add first customer</p>
+            </div>
+            {createdCustomerName ? (
+              <p className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-success">
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                Saved: {createdCustomerName}
+              </p>
+            ) : (
+              <form onSubmit={handleCreateCustomer} className="mt-4 space-y-3">
+                <Input
+                  placeholder="Customer or shop name"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                />
+                <Input
+                  placeholder="Mobile (optional)"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  isLoading={creatingCustomer}
+                  loadingText="Saving…"
+                  disabled={!businessId}
+                >
+                  Save customer
+                </Button>
+              </form>
+            )}
           </div>
         </div>
       </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted/35 p-4 text-xs text-muted-foreground">
+        <span>
+          {skipped
+            ? "Skipped starter records. Click Finish setup to review."
+            : "Prefer to import or create records directly from Products or Customers?"}
+        </span>
+        <Button size="sm" type="button" variant="ghost" onClick={onSkip}>
+          Skip this step for now
+        </Button>
+      </div>
     </div>
   );
 }
 
-type StepFormProps = { register: UseFormRegister<OnboardingValues>; errors: FieldErrors<OnboardingValues> };
+function CompletionStep({
+  values,
+  createdProductName,
+  createdCustomerName,
+}: {
+  values: OnboardingValues;
+  createdProductName: string | null;
+  createdCustomerName: string | null;
+}) {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start gap-4">
+        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-success-soft text-success">
+          <PartyPopper className="size-7" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">
+            {values.businessName || "Your business"} is ready to run.
+          </h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Your workspace settings are saved. Start creating orders, invoices, or tracking stock right away.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { icon: CircleUserRound, label: "Owner", value: values.ownerName || "—" },
+          { icon: FileText, label: "Invoice prefix", value: `${values.invoicePrefix || "INV-"}0001` },
+          { icon: IndianRupee, label: "Currency", value: `${values.currency} · ${values.financialYear}` },
+          {
+            icon: Users,
+            label: "Starter records",
+            value:
+              [createdProductName, createdCustomerName].filter(Boolean).join(", ") ||
+              "Ready to add in dashboard",
+          },
+        ].map((item) => (
+          <div key={item.label} className="rounded-2xl border border-border bg-background/70 p-4">
+            <item.icon className="size-4 text-primary" aria-hidden="true" />
+            <p className="mt-2 text-xs text-muted-foreground">{item.label}</p>
+            <p className="mt-1 truncate text-sm font-semibold">{item.value}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function StepIntro({ icon: StepIcon, title, description }: { icon: LucideIcon; title: string; description: string }) {
-  return <div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary"><StepIcon className="size-5" aria-hidden="true" /></span><div><h2 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p></div></div>;
+  return (
+    <div className="flex items-start gap-3">
+      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+        <StepIcon className="size-5" aria-hidden="true" />
+      </span>
+      <div>
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      </div>
+    </div>
+  );
 }
 
-function PreferenceToggle({ id, icon: ToggleIcon, title, description, registration }: { id: string; icon: LucideIcon; title: string; description: string; registration: ReturnType<UseFormRegister<OnboardingValues>> }) {
-  return <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-background p-4" htmlFor={id}><Checkbox id={id} className="mt-0.5" {...registration} /><ToggleIcon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" /><span><span className="block text-sm font-semibold">{title}</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">{description}</span></span></label>;
+function PreferenceToggle({
+  id,
+  icon: ToggleIcon,
+  title,
+  description,
+  registration,
+}: {
+  id: string;
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  registration: ReturnType<UseFormRegister<OnboardingValues>>;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-background/70 p-4 hover:bg-muted/40"
+    >
+      <Checkbox id={id} className="mt-0.5" {...registration} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <ToggleIcon className="size-4 text-primary" aria-hidden="true" />
+          {title}
+        </span>
+        <span className="mt-1 block text-xs leading-5 text-muted-foreground">{description}</span>
+      </span>
+    </label>
+  );
 }
-
-function SetupCard({ icon: SetupIcon, title, description, action, complete, onClick }: { icon: LucideIcon; title: string; description: string; action: string; complete: boolean; onClick: () => void }) {
-  return <article className={cn("rounded-2xl border p-5", complete ? "border-success/30 bg-success-soft" : "border-border bg-background")}><span className={cn("grid size-11 place-items-center rounded-xl", complete ? "bg-card text-success" : "bg-primary-soft text-primary")}>{complete ? <CheckCircle2 className="size-5" aria-hidden="true" /> : <SetupIcon className="size-5" aria-hidden="true" />}</span><h3 className="mt-5 text-base font-semibold">{title}</h3><p className="mt-2 min-h-10 text-xs leading-5 text-muted-foreground">{description}</p><Button type="button" variant={complete ? "soft" : "outline"} block className="mt-5 rounded-xl" onClick={onClick} disabled={complete}>{complete ? "Added" : action}</Button></article>;
-}
-

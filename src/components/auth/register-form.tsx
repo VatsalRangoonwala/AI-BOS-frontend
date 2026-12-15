@@ -238,9 +238,6 @@ export function RegisterForm({
       <Button block size="lg" type="submit" className="rounded-xl" isLoading={isSubmitting} loadingText="Creating account…" trailingIcon={UserPlus}>
         Create account
       </Button>
-      <p className="text-center text-xs leading-5 text-muted-foreground">
-        To preview the duplicate-account error, register with <strong>existing@demo.ai-bos.in</strong>.
-      </p>
     </form>
   );
 }

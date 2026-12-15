@@ -26,7 +26,7 @@ export default async function OnboardingLayout({ children }: { children: React.R
           <div className="flex items-center gap-3">
             <span className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
               <CloudCheck className="size-4 text-success" aria-hidden="true" />
-              Progress saved in this demo
+              Saved to your workspace
             </span>
             <Link className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground" href="/login">
               Exit setup

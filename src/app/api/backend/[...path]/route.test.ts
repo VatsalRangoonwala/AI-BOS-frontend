@@ -288,4 +288,51 @@ describe("BFF proxy route header forwarding", () => {
       consumed: 25,
     });
   });
+
+  it("forwards aibos_refresh_token cookie only on session-aware routes", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { sessions: [] }, meta: { requestId: "req-s1" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: { customers: [] }, meta: { requestId: "req-c1" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+    const sessionsReq = new NextRequest("http://localhost:3000/api/backend/api/v1/me/sessions", {
+      method: "GET",
+      headers: {
+        cookie: "aibos_access_token=jwt-1; aibos_refresh_token=rt-secret; other=ignored",
+      },
+    });
+    const sessionsRes = await GET(sessionsReq, {
+      params: Promise.resolve({ path: ["api", "v1", "me", "sessions"] }),
+    });
+    expect(sessionsRes.status).toBe(200);
+    const sessionsHeaders = fetchSpy.mock.calls[0][1]?.headers as Headers;
+    expect(sessionsHeaders.get("Cookie")).toBe("aibos_refresh_token=rt-secret");
+
+    const regularReq = new NextRequest(
+      "http://localhost:3000/api/backend/api/v1/businesses/biz-1/customers",
+      {
+        method: "GET",
+        headers: {
+          "x-business-id": "biz-1",
+          cookie: "aibos_access_token=jwt-1; aibos_refresh_token=rt-secret",
+        },
+      }
+    );
+    const regularRes = await GET(regularReq, {
+      params: Promise.resolve({ path: ["api", "v1", "businesses", "biz-1", "customers"] }),
+    });
+    expect(regularRes.status).toBe(200);
+    const regularHeaders = fetchSpy.mock.calls[1][1]?.headers as Headers;
+    expect(regularHeaders.get("Cookie")).toBeNull();
+  });
 });

@@ -1,0 +1,140 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiClient } from "./api-client";
+
+function okJson(data: unknown, status = 200) {
+  return new Response(JSON.stringify({ data, meta: { requestId: "req-test" } }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("apiClient profile, security, supportTickets, and contact", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("updates user profile via PATCH /api/v1/me", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      okJson({
+        id: "usr-1",
+        email: "asha@example.com",
+        fullName: "Asha Patel",
+        mobile: "+91 9876543210",
+        status: "active",
+        verifiedAt: null,
+        createdAt: "2026-12-15T00:00:00Z",
+        updatedAt: "2026-12-15T00:01:00Z",
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const updated = await apiClient.auth.updateProfile({
+      fullName: "Asha Patel",
+      mobile: "+91 9876543210",
+    });
+
+    expect(updated.fullName).toBe("Asha Patel");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/api/v1/me");
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("PATCH");
+  });
+
+  it("manages sessions and password changes", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okJson({
+          sessions: [
+            {
+              id: "sess-1",
+              deviceInfo: "Chrome / Linux",
+              ipAddress: "127.0.0.1",
+              isCurrent: true,
+              lastSeenAt: "2026-12-15T10:00:00Z",
+              expiresAt: "2026-12-22T10:00:00Z",
+              createdAt: "2026-12-15T10:00:00Z",
+            },
+          ],
+        })
+      )
+      .mockResolvedValueOnce(okJson({ message: "Session revoked" }))
+      .mockResolvedValueOnce(okJson({ revokedCount: 2 }))
+      .mockResolvedValueOnce(okJson({ message: "Password updated" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const list = await apiClient.auth.listSessions();
+    expect(list.sessions).toHaveLength(1);
+    expect(list.sessions[0].isCurrent).toBe(true);
+
+    await apiClient.auth.revokeSession("sess-2");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/backend/api/v1/me/sessions/sess-2");
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("DELETE");
+
+    const others = await apiClient.auth.revokeOtherSessions();
+    expect(others.revokedCount).toBe(2);
+
+    await apiClient.auth.changePassword({
+      currentPassword: "OldPassword!1",
+      newPassword: "NewPassword!2",
+    });
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/backend/api/v1/auth/change-password");
+  });
+
+  it("creates and lists workspace support tickets and submits contact inquiries", async () => {
+    const sampleTicket = {
+      id: "tik-1",
+      businessId: "biz-1",
+      ticketNumber: "SUP-ABCD1234",
+      subject: "GST export rounding check",
+      category: "invoices",
+      priority: "normal",
+      replyEmail: "ops@example.com",
+      reference: "INV-1001",
+      description: "Need details on line item tax rounding on interstate PDF export.",
+      attachmentName: null,
+      status: "open",
+      latestResponse: null,
+      createdAt: "2026-12-15T10:00:00Z",
+      updatedAt: "2026-12-15T10:00:00Z",
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okJson(sampleTicket, 201))
+      .mockResolvedValueOnce(okJson({ tickets: [sampleTicket] }))
+      .mockResolvedValueOnce(
+        okJson(
+          {
+            id: "inq-1",
+            referenceCode: "AIB-12345678",
+            createdAt: "2026-12-15T10:01:00Z",
+          },
+          201
+        )
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const created = await apiClient.supportTickets.create("biz-1", {
+      subject: "GST export rounding check",
+      category: "invoices",
+      priority: "normal",
+      email: "ops@example.com",
+      reference: "INV-1001",
+      description: "Need details on line item tax rounding on interstate PDF export.",
+    });
+    expect(created.ticketNumber).toBe("SUP-ABCD1234");
+    const sentHeaders = new Headers(fetchMock.mock.calls[0][1]?.headers);
+    expect(sentHeaders.get("X-Business-ID")).toBe("biz-1");
+
+    const list = await apiClient.supportTickets.list("biz-1");
+    expect(list.tickets).toHaveLength(1);
+
+    const inquiry = await apiClient.contact.submit({
+      name: "Asha Patel",
+      email: "asha@patel.in",
+      businessName: "Patel Distributors",
+      subject: "setup-help",
+      message: "Looking for setup assistance for our 3 distribution branches.",
+    });
+    expect(inquiry.referenceCode).toBe("AIB-12345678");
+  });
+});

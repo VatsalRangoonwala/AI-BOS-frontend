@@ -14,7 +14,6 @@ const PROTECTED_PREFIXES = [
   "/assistant",
   "/settings",
   "/subscription",
-  "/admin",
   "/notifications",
   "/help",
   "/onboarding",
@@ -27,7 +26,7 @@ const AUTH_ROUTES = [
   "/reset-password",
 ];
 
-const ACCOUNT_ROUTES = [...AUTH_ROUTES, "/verify-email", "/verify-otp"];
+const ACCOUNT_ROUTES = [...AUTH_ROUTES, "/verify-email"];
 
 function matchesRoute(pathname: string, routes: string[]): boolean {
   return routes.some((route) => pathname === route || pathname.startsWith(`${route}/`));

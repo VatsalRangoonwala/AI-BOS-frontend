@@ -14,6 +14,11 @@ const AUTH_EXCHANGE_PATHS = new Set([
   "api/v1/auth/register",
   "api/v1/auth/refresh",
 ]);
+const SESSION_COOKIE_FORWARD_PATHS = new Set([
+  "api/v1/auth/change-password",
+  "api/v1/me/sessions",
+  "api/v1/me/sessions/revoke-others",
+]);
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 type TokenPair = { accessToken: string; refreshToken?: string; expiresIn?: number };
@@ -239,7 +244,8 @@ function hasSameOrigin(request: NextRequest): boolean {
 function headersForBackend(
   request: NextRequest,
   requestId: string,
-  accessToken?: string
+  accessToken?: string,
+  refreshTokenCookie?: string
 ): Headers {
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
@@ -261,6 +267,9 @@ function headersForBackend(
 
   if (contentType) headers.set("Content-Type", contentType);
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  if (refreshTokenCookie) {
+    headers.set("Cookie", `${REFRESH_TOKEN_COOKIE}=${refreshTokenCookie}`);
+  }
   if (businessId && /^[a-zA-Z0-9_-]{1,128}$/.test(businessId)) {
     headers.set("X-Business-ID", businessId);
   }
@@ -333,7 +342,8 @@ async function fetchBackend(
   request: NextRequest,
   requestId: string,
   body: BodyInit | undefined,
-  accessToken?: string
+  accessToken?: string,
+  refreshTokenCookie?: string
 ): Promise<BackendResponse> {
   const isStreamRequest = (request.headers.get("accept") ?? "").includes("text/event-stream");
   const controller = new AbortController();
@@ -359,7 +369,7 @@ async function fetchBackend(
   try {
     const response = await fetch(url, {
       method: request.method,
-      headers: headersForBackend(request, requestId, accessToken),
+      headers: headersForBackend(request, requestId, accessToken, refreshTokenCookie),
       body,
       cache: "no-store",
       redirect: "error",
@@ -449,21 +459,35 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Next
 
   const accessToken = request.cookies.get(ACCESS_TOKEN_COOKIE)?.value;
   const refreshToken = request.cookies.get(REFRESH_TOKEN_COOKIE)?.value;
+  const forwardSessionCookie =
+    SESSION_COOKIE_FORWARD_PATHS.has(routePath) && refreshToken ? refreshToken : undefined;
   let backendResponse: BackendResponse;
   let refreshedTokens: TokenPair | null = null;
 
   try {
-    backendResponse = await fetchBackend(targetUrl, request, requestId, body, accessToken);
+    backendResponse = await fetchBackend(
+      targetUrl,
+      request,
+      requestId,
+      body,
+      accessToken,
+      forwardSessionCookie
+    );
 
     if (backendResponse.status === 401 && !AUTH_EXCHANGE_PATHS.has(routePath) && refreshToken) {
       refreshedTokens = await refreshSession(requestId, refreshToken);
       if (refreshedTokens) {
+        const retriedSessionCookie =
+          SESSION_COOKIE_FORWARD_PATHS.has(routePath)
+            ? refreshedTokens.refreshToken ?? refreshToken
+            : undefined;
         backendResponse = await fetchBackend(
           targetUrl,
           request,
           requestId,
           body,
-          refreshedTokens.accessToken
+          refreshedTokens.accessToken,
+          retriedSessionCookie
         );
       }
     }

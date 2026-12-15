@@ -77,7 +77,6 @@ export function ForgotPasswordForm() {
       <Button block size="lg" type="submit" className="rounded-xl" isLoading={isSubmitting} loadingText="Sending reset link…" trailingIcon={MailCheck}>
         Send reset link
       </Button>
-      <p className="text-center text-xs text-muted-foreground">Use <strong>error@demo.ai-bos.in</strong> to preview a temporary failure.</p>
     </form>
   );
 }

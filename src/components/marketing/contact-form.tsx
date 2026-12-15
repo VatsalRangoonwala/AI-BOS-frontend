@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCircle2, RotateCcw, Send } from "lucide-react";
+import { AlertCircle, CheckCircle2, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { ApiError, apiClient } from "@/lib/api-client";
 
 const contactSchema = z.object({
   name: z
@@ -47,11 +48,16 @@ const defaultValues: ContactFormValues = {
 };
 
 export function ContactForm() {
-  const [submittedName, setSubmittedName] = useState<string | null>(null);
+  const [submission, setSubmission] = useState<{
+    name: string;
+    referenceCode: string;
+  } | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<ContactFormValues>({
     resolver: zodResolver(contactSchema),
@@ -59,12 +65,37 @@ export function ContactForm() {
   });
 
   async function onSubmit(values: ContactFormValues) {
-    await new Promise((resolve) => window.setTimeout(resolve, 700));
-    setSubmittedName(values.name);
-    reset(defaultValues);
+    setSubmitError(null);
+    try {
+      const result = await apiClient.contact.submit({
+        name: values.name.trim(),
+        email: values.email.trim(),
+        businessName: values.businessName.trim(),
+        subject: values.subject.trim(),
+        message: values.message.trim(),
+      });
+      setSubmission({
+        name: values.name.trim(),
+        referenceCode: result.referenceCode,
+      });
+      reset(defaultValues);
+    } catch (error) {
+      if (error instanceof ApiError && error.fieldErrors) {
+        for (const [field, msg] of Object.entries(error.fieldErrors)) {
+          if (field in values) {
+            setError(field as keyof ContactFormValues, { message: msg });
+          }
+        }
+      }
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : "Unable to send your message right now. Please try again shortly."
+      );
+    }
   }
 
-  if (submittedName) {
+  if (submission) {
     return (
       <div className="grid min-h-[34rem] place-items-center p-6 text-center sm:p-10" role="status" aria-live="polite">
         <div className="max-w-md">
@@ -72,17 +103,17 @@ export function ContactForm() {
             <CheckCircle2 className="size-7" aria-hidden="true" />
           </span>
           <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-success">
-            Message received · AIB-4827
+            Message received · {submission.referenceCode}
           </p>
-          <h2 className="mt-3 text-2xl font-bold tracking-tight">Thanks, {submittedName}.</h2>
+          <h2 className="mt-3 text-2xl font-bold tracking-tight">Thanks, {submission.name}.</h2>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Our support team will review your message and reply by email within one business day.
+            Our support team has recorded your enquiry and will reply by email within one business day.
           </p>
           <Button
             className="mt-6 rounded-xl"
             leadingIcon={RotateCcw}
             variant="outline"
-            onClick={() => setSubmittedName(null)}
+            onClick={() => setSubmission(null)}
           >
             Send another message
           </Button>
@@ -93,6 +124,15 @@ export function ContactForm() {
 
   return (
     <form className="p-5 sm:p-8" noValidate onSubmit={handleSubmit(onSubmit)}>
+      {submitError ? (
+        <div
+          className="mb-5 flex items-center gap-2.5 rounded-xl border border-danger/30 bg-danger-soft/50 px-4 py-3 text-sm text-danger"
+          role="alert"
+        >
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <span>{submitError}</span>
+        </div>
+      ) : null}
       <div className="grid gap-5 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="contact-name" required>
@@ -101,7 +141,7 @@ export function ContactForm() {
           <Input
             id="contact-name"
             autoComplete="name"
-            placeholder="Rahul Sharma"
+            placeholder="Your full name"
             invalid={Boolean(errors.name)}
             aria-describedby={errors.name ? "contact-name-error" : undefined}
             {...register("name")}
@@ -119,7 +159,7 @@ export function ContactForm() {
             id="contact-email"
             autoComplete="email"
             inputMode="email"
-            placeholder="rahul@business.in"
+            placeholder="you@company.com"
             type="email"
             invalid={Boolean(errors.email)}
             aria-describedby={errors.email ? "contact-email-error" : undefined}
@@ -137,7 +177,7 @@ export function ContactForm() {
           <Input
             id="contact-business"
             autoComplete="organization"
-            placeholder="Sharma Mobile Store"
+            placeholder="Your shop or business name"
             invalid={Boolean(errors.businessName)}
             aria-describedby={errors.businessName ? "contact-business-error" : undefined}
             {...register("businessName")}

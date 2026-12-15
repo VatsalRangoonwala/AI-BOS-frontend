@@ -119,6 +119,51 @@ const memberSchema = z.object({
 });
 
 const messageSchema = z.object({ message: z.string().optional() });
+
+const sessionItemSchema = z.object({
+  id: z.string().min(1),
+  deviceInfo: z.string(),
+  ipAddress: z.string(),
+  isCurrent: z.boolean(),
+  lastSeenAt: z.string(),
+  expiresAt: z.string(),
+  createdAt: z.string(),
+});
+
+const sessionListResponseSchema = z.object({
+  sessions: z.array(sessionItemSchema),
+});
+
+const revokeOtherSessionsResponseSchema = z.object({
+  revokedCount: z.number().int().nonnegative(),
+});
+
+const supportTicketSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  ticketNumber: z.string().min(1),
+  subject: z.string().min(1),
+  category: z.enum(["billing", "account", "invoices", "inventory", "payments", "ai", "technical"]),
+  priority: z.enum(["normal", "urgent"]),
+  replyEmail: z.string().email(),
+  reference: z.string().nullable().optional(),
+  description: z.string().min(1),
+  attachmentName: z.string().nullable().optional(),
+  status: z.enum(["open", "in_progress", "waiting_on_user", "resolved", "closed"]),
+  latestResponse: z.string().nullable().optional(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+const supportTicketListResponseSchema = z.object({
+  tickets: z.array(supportTicketSchema),
+});
+
+const contactInquiryResponseSchema = z.object({
+  id: z.string().min(1),
+  referenceCode: z.string().min(1),
+  createdAt: z.string(),
+});
 const emptyResponseSchema = z.unknown();
 
 export const backendCustomerSchema = z.object({
@@ -1317,6 +1362,30 @@ export type UsageMetric = z.infer<typeof usageMetricSchema>;
 export type SubscriptionUsageSnapshot = z.infer<typeof subscriptionUsageSnapshotSchema>;
 export type BillingHistoryItem = z.infer<typeof billingHistoryItemSchema>;
 export type SubscriptionSummary = z.infer<typeof subscriptionSummarySchema>;
+export type SessionItem = z.infer<typeof sessionItemSchema>;
+export type SessionListResponse = z.infer<typeof sessionListResponseSchema>;
+export type RevokeOtherSessionsResponse = z.infer<typeof revokeOtherSessionsResponseSchema>;
+export type SupportTicket = z.infer<typeof supportTicketSchema>;
+export type SupportTicketListResponse = z.infer<typeof supportTicketListResponseSchema>;
+export type ContactInquiryResult = z.infer<typeof contactInquiryResponseSchema>;
+
+export interface CreateSupportTicketInput {
+  subject: string;
+  category: "billing" | "account" | "invoices" | "inventory" | "payments" | "ai" | "technical";
+  priority: "normal" | "urgent";
+  email: string;
+  reference?: string;
+  description: string;
+  attachmentName?: string;
+}
+
+export interface ContactInquiryInput {
+  name: string;
+  email: string;
+  businessName: string;
+  subject: string;
+  message: string;
+}
 export type SubscriptionCheckoutPayload = z.infer<typeof subscriptionCheckoutPayloadSchema>;
 export type SubscriptionCheckoutResult = z.infer<typeof subscriptionCheckoutResultSchema>;
 
@@ -2224,6 +2293,46 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify(data),
       }, messageSchema),
+
+    updateProfile: (data: { fullName: string; mobile?: string | null }): Promise<BackendUser> =>
+      request(
+        "/api/v1/me",
+        {
+          method: "PATCH",
+          body: JSON.stringify(data),
+        },
+        backendUserSchema
+      ),
+
+    changePassword: (data: {
+      currentPassword: string;
+      newPassword: string;
+    }): Promise<{ message?: string }> =>
+      request(
+        "/api/v1/auth/change-password",
+        {
+          method: "POST",
+          body: JSON.stringify(data),
+        },
+        messageSchema
+      ),
+
+    listSessions: (): Promise<SessionListResponse> =>
+      request("/api/v1/me/sessions", {}, sessionListResponseSchema),
+
+    revokeSession: (sessionId: string): Promise<{ message?: string }> =>
+      request(
+        `/api/v1/me/sessions/${encodeURIComponent(sessionId)}`,
+        { method: "DELETE" },
+        messageSchema
+      ),
+
+    revokeOtherSessions: (): Promise<RevokeOtherSessionsResponse> =>
+      request(
+        "/api/v1/me/sessions/revoke-others",
+        { method: "POST", body: JSON.stringify({}) },
+        revokeOtherSessionsResponseSchema
+      ),
   },
 
   businesses: {
@@ -3171,6 +3280,37 @@ export const apiClient = {
           body: JSON.stringify(input),
         },
         subscriptionSummarySchema
+      ),
+  },
+
+  supportTickets: {
+    list: (businessId: string): Promise<SupportTicketListResponse> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/support-tickets`,
+        { headers: { "X-Business-ID": businessId } },
+        supportTicketListResponseSchema
+      ),
+    create: (businessId: string, data: CreateSupportTicketInput): Promise<SupportTicket> =>
+      request(
+        `/api/v1/businesses/${encodeURIComponent(businessId)}/support-tickets`,
+        {
+          method: "POST",
+          headers: { "X-Business-ID": businessId },
+          body: JSON.stringify(data),
+        },
+        supportTicketSchema
+      ),
+  },
+
+  contact: {
+    submit: (data: ContactInquiryInput): Promise<ContactInquiryResult> =>
+      request(
+        "/api/v1/contact",
+        {
+          method: "POST",
+          body: JSON.stringify(data),
+        },
+        contactInquiryResponseSchema
       ),
   },
 };

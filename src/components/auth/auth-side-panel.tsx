@@ -31,7 +31,7 @@ export function AuthSidePanel() {
               <p className="text-xs text-background/55">Sharma Mobile & Electronics</p>
               <p className="mt-1 text-sm font-semibold">Today’s business pulse</p>
             </div>
-            <span className="rounded-full bg-secondary/20 px-2.5 py-1 text-[10px] font-semibold text-secondary">Live demo</span>
+            <span className="rounded-full bg-secondary/20 px-2.5 py-1 text-[10px] font-semibold text-secondary">Workspace view</span>
           </div>
           <div className="mt-4 grid grid-cols-3 gap-2.5">
             <PreviewMetric icon={IndianRupee} label="Sales" value="₹2,495" />

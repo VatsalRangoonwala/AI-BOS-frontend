@@ -2,11 +2,11 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  Bell,
-  Camera,
+  AlertCircle,
   Check,
   Eye,
   EyeOff,
+  Loader2,
   LockKeyhole,
   LogOut,
   MonitorSmartphone,
@@ -14,14 +14,14 @@ import {
   Save,
   Sun,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { useTheme } from "@/components/providers/theme-provider";
 import { useToast } from "@/components/providers/toast-provider";
-import { apiClient } from "@/lib/api-client";
 import {
+  Badge,
   Button,
   Card,
   CardContent,
@@ -31,16 +31,25 @@ import {
   NativeSelect,
   Textarea,
 } from "@/components/ui";
+import { ApiError, apiClient, type SessionItem } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
+import {
+  DEFAULT_UI_PREFERENCES,
+  readUiPreferences,
+  saveUiPreferences,
+  type UiPreferences,
+} from "@/lib/ui-preferences";
 import { cn } from "@/lib/utils";
 
 const profileSchema = z.object({
-  fullName: z.string().min(2, "Enter your full name"),
+  fullName: z.string().trim().min(1, "Enter your full name").max(120),
   email: z.email("Enter a valid email"),
   mobile: z
     .string()
-    .regex(
-      /^(\+91[ -]?)?[6-9]\d{9}$|^\+91 \d{5} \d{5}$/,
-      "Enter a valid Indian mobile number",
+    .trim()
+    .refine(
+      (value) => value === "" || /^(\+?[0-9][0-9 -]{8,19})$/.test(value),
+      "Enter a valid phone number"
     ),
   language: z.string(),
   timeZone: z.string(),
@@ -75,69 +84,96 @@ function FieldRow({
   );
 }
 
-export function ProfileForm({
-  defaults,
-}: {
-  defaults: {
-    fullName: string;
-    email: string;
-    mobile: string;
-    language: string;
-    timeZone: string;
-  };
-}) {
+function initialsForUser(name: string, email: string): string {
+  const source = name.trim() || email.trim();
+  if (!source) return "?";
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
+export function ProfileForm({ defaults }: { defaults: ProfileValues }) {
   const { toast } = useToast();
+  const setUser = useAuthStore((s) => s.setUser);
+  const savedPrefs = readUiPreferences();
+
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
-    defaultValues: defaults,
+    defaultValues: {
+      ...defaults,
+      language: defaults.language || savedPrefs.language,
+      timeZone: defaults.timeZone || savedPrefs.timeZone,
+    },
   });
-  const submit = async () => {
-    await new Promise((resolve) => window.setTimeout(resolve, 550));
-    toast({
-      title: "Profile updated",
-      description: "Your mock profile changes have been saved.",
-      variant: "success",
-    });
-  };
+
+  const submit = handleSubmit(async (values) => {
+    try {
+      const updatedUser = await apiClient.auth.updateProfile({
+        fullName: values.fullName.trim(),
+        mobile: values.mobile.trim() ? values.mobile.trim() : null,
+      });
+      setUser(updatedUser);
+      saveUiPreferences({
+        language: values.language,
+        timeZone: values.timeZone,
+      });
+      toast({
+        title: "Profile saved",
+        description: "Your account profile has been updated.",
+        variant: "success",
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.fieldErrors) {
+        for (const [field, msg] of Object.entries(error.fieldErrors)) {
+          if (field === "fullName" || field === "mobile") {
+            setError(field, { message: msg });
+          }
+        }
+      }
+      toast({
+        title: "Could not update profile",
+        description: error instanceof Error ? error.message : "Please review your profile details and retry.",
+        variant: "error",
+      });
+    }
+  });
 
   return (
-    <form onSubmit={handleSubmit(submit)} className="space-y-5">
-      <div className="flex items-center gap-4 rounded-xl border border-border p-4">
-        <span className="grid size-16 place-items-center rounded-full bg-primary text-lg font-bold text-primary-foreground">
-          VS
+    <form onSubmit={submit} className="space-y-6" noValidate>
+      <div className="flex flex-wrap items-center gap-4">
+        <span className="grid size-16 place-items-center rounded-2xl bg-primary-soft text-lg font-bold text-primary">
+          {initialsForUser(defaults.fullName, defaults.email)}
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">Profile photo</p>
-          <p className="mt-1 text-xs text-muted-foreground">PNG or JPG up to 2 MB</p>
+        <div>
+          <p className="text-sm font-semibold">{defaults.fullName || defaults.email}</p>
+          <p className="text-xs text-muted-foreground">{defaults.email}</p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() =>
-            toast({
-              title: "Upload ready",
-              description: "A file picker would open in the connected product.",
-              variant: "info",
-            })
-          }
-        >
-          <Camera className="size-4" />
-          <span className="hidden sm:inline">Change photo</span>
-        </Button>
       </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
         <FieldRow label="Full name" error={errors.fullName?.message}>
           <Input {...register("fullName")} aria-invalid={Boolean(errors.fullName)} />
         </FieldRow>
-        <FieldRow label="Email" error={errors.email?.message}>
-          <Input type="email" {...register("email")} aria-invalid={Boolean(errors.email)} />
+        <FieldRow
+          label="Email"
+          error={errors.email?.message}
+          description="Sign-in email cannot be changed from profile settings."
+        >
+          <Input type="email" readOnly disabled {...register("email")} />
         </FieldRow>
         <FieldRow label="Mobile number" error={errors.mobile?.message}>
-          <Input {...register("mobile")} aria-invalid={Boolean(errors.mobile)} />
+          <Input
+            placeholder="+91 9876543210"
+            {...register("mobile")}
+            aria-invalid={Boolean(errors.mobile)}
+          />
         </FieldRow>
         <FieldRow label="Preferred language">
           <NativeSelect {...register("language")}>
@@ -151,6 +187,7 @@ export function ProfileForm({
           </NativeSelect>
         </FieldRow>
       </div>
+
       <Button type="submit" isLoading={isSubmitting} loadingText="Saving profile…">
         <Save className="size-4" />
         Save changes
@@ -160,16 +197,22 @@ export function ProfileForm({
 }
 
 const businessSchema = z.object({
-  name: z.string().min(2, "Business name is required"),
+  name: z.string().trim().min(2, "Business name is required"),
   type: z.string().min(1),
-  mobile: z.string().min(10, "Enter a valid phone number"),
-  email: z.email("Enter a valid email"),
-  address: z.string().min(5, "Enter the business address"),
-  city: z.string().min(2),
-  state: z.string().min(2),
-  pin: z.string().regex(/^\d{6}$/, "PIN code must be 6 digits"),
+  mobile: z
+    .string()
+    .trim()
+    .refine(
+      (value) => value === "" || value.length >= 10,
+      "Enter a valid phone number"
+    ),
+  email: z.string().trim().refine((value) => value === "" || z.email().safeParse(value).success, "Enter a valid email"),
+  address: z.string().trim().refine((value) => value === "" || value.length >= 5, "Enter the business address"),
+  city: z.string().trim(),
+  state: z.string().trim(),
+  pin: z.string().trim().refine((value) => value === "" || /^\d{6}$/.test(value), "PIN code must be 6 digits"),
   taxId: z.string().optional(),
-  prefix: z.string().min(2).max(8),
+  prefix: z.string().trim().min(2, "Invoice prefix must be at least 2 characters").max(8),
   currency: z.string(),
   year: z.string(),
   paymentTerms: z.number().min(0).max(90),
@@ -184,7 +227,7 @@ export function BusinessForm({
 }: {
   defaults: BusinessValues;
   businessId?: string;
-  onSave?: (updated: BusinessValues) => void;
+  onSave?: (values: BusinessValues) => void;
 }) {
   const { toast } = useToast();
   const {
@@ -195,96 +238,83 @@ export function BusinessForm({
     resolver: zodResolver(businessSchema),
     defaultValues: defaults,
   });
-  const submit = async (values: BusinessValues) => {
-    try {
-      if (businessId) {
-        await apiClient.businesses.update(businessId, {
-          name: values.name,
-          phone: values.mobile,
-          address: values.address,
-          invoicePrefix: values.prefix,
-        });
-      } else {
-        await new Promise((resolve) => window.setTimeout(resolve, 600));
-      }
-      onSave?.(values);
+
+  const submit = handleSubmit(async (values) => {
+    if (!businessId) {
       toast({
-        title: "Business settings saved",
-        description: "New invoices will use the updated defaults.",
+        title: "No active business selected",
+        description: "Select a business workspace before saving business settings.",
+        variant: "error",
+      });
+      return;
+    }
+
+    const addressParts = [values.address, values.city, values.state, values.pin]
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    try {
+      await apiClient.businesses.update(businessId, {
+        name: values.name.trim(),
+        phone: values.mobile.trim() || undefined,
+        address: addressParts.length > 0 ? addressParts.join(", ") : undefined,
+        invoicePrefix: values.prefix.trim(),
+      });
+      toast({
+        title: "Business profile updated",
+        description: "Your business details and invoice prefix are now synced with the backend.",
         variant: "success",
       });
-    } catch (err: unknown) {
+      onSave?.(values);
+    } catch (err) {
       toast({
-        title: "Failed to update business",
-        description: err instanceof Error ? err.message : "Could not save changes.",
+        title: "Update failed",
+        description: err instanceof Error ? err.message : "Could not update business profile.",
         variant: "error",
       });
     }
-  };
+  });
 
   return (
-    <form onSubmit={handleSubmit(submit)} className="space-y-6">
-      <div className="flex items-center gap-4 rounded-xl border border-border p-4">
-        <span className="grid size-16 place-items-center rounded-2xl bg-secondary-soft text-xl font-bold text-secondary">
-          SM
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">Business logo</p>
-          <p className="mt-1 text-xs text-muted-foreground">Used on invoice previews and receipts</p>
+    <form onSubmit={submit} className="space-y-6" noValidate>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FieldRow label="Business name" error={errors.name?.message}>
+          <Input {...register("name")} aria-invalid={Boolean(errors.name)} />
+        </FieldRow>
+        <FieldRow label="Business category">
+          <NativeSelect {...register("type")}>
+            <option value="retail">Retail &amp; electronics</option>
+            <option value="wholesale">Wholesale trade</option>
+            <option value="services">Local services</option>
+            <option value="food">Grocery &amp; food</option>
+          </NativeSelect>
+        </FieldRow>
+        <FieldRow label="Business phone" error={errors.mobile?.message}>
+          <Input placeholder="+91 9876543210" {...register("mobile")} />
+        </FieldRow>
+        <FieldRow label="Business email (optional)" error={errors.email?.message}>
+          <Input type="email" placeholder="billing@company.com" {...register("email")} />
+        </FieldRow>
+        <div className="sm:col-span-2">
+          <FieldRow label="Registered / street address" error={errors.address?.message}>
+            <Textarea rows={2} {...register("address")} />
+          </FieldRow>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => toast({ title: "Logo upload ready", variant: "info" })}
+        <FieldRow label="City" error={errors.city?.message}>
+          <Input {...register("city")} />
+        </FieldRow>
+        <FieldRow label="State" error={errors.state?.message}>
+          <Input {...register("state")} />
+        </FieldRow>
+        <FieldRow label="PIN code" error={errors.pin?.message}>
+          <Input inputMode="numeric" {...register("pin")} />
+        </FieldRow>
+        <FieldRow
+          label="Tax identification"
+          description="Optional display note; no statutory GST return filing is applied."
         >
-          <Camera className="size-4" />
-          Upload
-        </Button>
-      </div>
-
-      <div>
-        <h3 className="mb-4 font-semibold">Business identity</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FieldRow label="Business name" error={errors.name?.message}>
-            <Input {...register("name")} aria-invalid={Boolean(errors.name)} />
-          </FieldRow>
-          <FieldRow label="Business type">
-            <NativeSelect {...register("type")}>
-              <option value="mobile_shop">Mobile shop</option>
-              <option value="electronics_store">Electronics store</option>
-              <option value="grocery_store">Grocery store</option>
-              <option value="garment_store">Garment store</option>
-              <option value="wholesaler">Wholesaler</option>
-              <option value="other_retail">Other retail</option>
-            </NativeSelect>
-          </FieldRow>
-          <FieldRow label="Business mobile" error={errors.mobile?.message}>
-            <Input {...register("mobile")} />
-          </FieldRow>
-          <FieldRow label="Business email" error={errors.email?.message}>
-            <Input type="email" {...register("email")} />
-          </FieldRow>
-          <div className="sm:col-span-2">
-            <FieldRow label="Address" error={errors.address?.message}>
-              <Textarea {...register("address")} rows={2} />
-            </FieldRow>
-          </div>
-          <FieldRow label="City" error={errors.city?.message}>
-            <Input {...register("city")} />
-          </FieldRow>
-          <FieldRow label="State" error={errors.state?.message}>
-            <Input {...register("state")} />
-          </FieldRow>
-          <FieldRow label="PIN code" error={errors.pin?.message}>
-            <Input inputMode="numeric" {...register("pin")} />
-          </FieldRow>
-          <FieldRow
-            label="Tax identification"
-            description="Optional; no compliance logic is applied."
-          >
-            <Input {...register("taxId")} />
-          </FieldRow>
-        </div>
+          <Input {...register("taxId")} />
+        </FieldRow>
       </div>
 
       <div className="border-t border-border pt-6">
@@ -294,7 +324,7 @@ export function BusinessForm({
             <Input {...register("prefix")} />
           </FieldRow>
           <FieldRow label="Currency">
-            <NativeSelect {...register("currency")}>
+            <NativeSelect {...register("currency")} disabled>
               <option value="INR">INR — Indian Rupee</option>
             </NativeSelect>
           </FieldRow>
@@ -304,7 +334,7 @@ export function BusinessForm({
               <option>2025-26</option>
             </NativeSelect>
           </FieldRow>
-          <FieldRow label="Default payment terms" error={errors.paymentTerms?.message}>
+          <FieldRow label="Default payment terms (days)" error={errors.paymentTerms?.message}>
             <Input
               type="number"
               {...register("paymentTerms", { valueAsNumber: true })}
@@ -312,91 +342,12 @@ export function BusinessForm({
           </FieldRow>
         </div>
       </div>
-      <Button type="submit" isLoading={isSubmitting} loadingText="Saving business…">
+
+      <Button type="submit" isLoading={isSubmitting} loadingText="Saving business…" disabled={!businessId}>
         <Save className="size-4" />
         Save business
       </Button>
     </form>
-  );
-}
-
-type ToggleSetting = {
-  id: string;
-  title: string;
-  description: string;
-  enabled: boolean;
-  premium?: boolean;
-};
-
-export function ToggleSettings({
-  settings,
-  saveLabel = "Save preferences",
-}: {
-  settings: ToggleSetting[];
-  saveLabel?: string;
-}) {
-  const [values, setValues] = useState(() =>
-    Object.fromEntries(settings.map((setting) => [setting.id, setting.enabled])),
-  );
-  const { toast } = useToast();
-
-  return (
-    <div>
-      <div className="divide-y divide-border">
-        {settings.map((setting) => (
-          <div key={setting.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-semibold">{setting.title}</p>
-                {setting.premium ? (
-                  <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[0.62rem] font-semibold text-warning">
-                    Premium
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                {setting.description}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={values[setting.id]}
-              onClick={() =>
-                setValues((current) => ({
-                  ...current,
-                  [setting.id]: !current[setting.id],
-                }))
-              }
-              className={cn(
-                "relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors",
-                values[setting.id] ? "bg-primary" : "bg-border-strong",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute left-1 top-1 size-5 rounded-full bg-white shadow-sm transition-transform",
-                  values[setting.id] ? "translate-x-5" : "translate-x-0",
-                )}
-              />
-            </button>
-          </div>
-        ))}
-      </div>
-      <Button
-        className="mt-6"
-        onClick={() =>
-          toast({
-            title: saveLabel,
-            description: "Your mock notification choices were updated.",
-            variant: "success",
-          })
-        }
-      >
-        <Save className="size-4" />
-        {saveLabel}
-      </Button>
-    </div>
   );
 }
 
@@ -423,13 +374,32 @@ const securitySchema = z
 
 type SecurityValues = z.infer<typeof securitySchema>;
 
+function formatSessionTimestamp(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(parsed);
+}
+
 export function SecurityPanel() {
-  const [show, setShow] = useState(false);
   const { toast } = useToast();
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNext, setShowNext] = useState(false);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(true);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokingOthers, setRevokingOthers] = useState(false);
+
   const {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<SecurityValues>({
     resolver: zodResolver(securitySchema),
@@ -440,32 +410,107 @@ export function SecurityPanel() {
     },
   });
 
-  const submit = handleSubmit(async () => {
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 550));
-    reset();
-    setShow(false);
-    toast({
-      title: "Password updated",
-      description: "Other sessions remain active until you revoke them.",
-      variant: "success",
-    });
+  const loadSessions = useCallback(async () => {
+    setLoadingSessions(true);
+    setSessionsError(null);
+    try {
+      const response = await apiClient.auth.listSessions();
+      setSessions(response.sessions);
+    } catch (error) {
+      setSessionsError(
+        error instanceof Error ? error.message : "Could not load active sessions."
+      );
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadSessions());
+  }, [loadSessions]);
+
+  const submitPassword = handleSubmit(async (values) => {
+    try {
+      await apiClient.auth.changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      });
+      reset();
+      toast({
+        title: "Password updated",
+        description: "Your password was changed and other sessions were signed out.",
+        variant: "success",
+      });
+      void loadSessions();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setError("currentPassword", { message: error.message });
+      }
+      toast({
+        title: "Password update failed",
+        description: error instanceof Error ? error.message : "Unable to update password.",
+        variant: "error",
+      });
+    }
   });
+
+  const handleRevokeSession = async (sessionId: string) => {
+    setRevokingId(sessionId);
+    try {
+      await apiClient.auth.revokeSession(sessionId);
+      setSessions((prev) => prev.filter((item) => item.id !== sessionId));
+      toast({
+        title: "Session signed out",
+        description: "The selected session token has been revoked.",
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Unable to revoke session",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "error",
+      });
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    setRevokingOthers(true);
+    try {
+      const result = await apiClient.auth.revokeOtherSessions();
+      await loadSessions();
+      toast({
+        title: "Other sessions signed out",
+        description:
+          result.revokedCount === 0
+            ? "No other active sessions were found."
+            : `${result.revokedCount} other active session${result.revokedCount === 1 ? "" : "s"} revoked.`,
+        variant: "success",
+      });
+    } catch (error) {
+      toast({
+        title: "Unable to sign out other devices",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "error",
+      });
+    } finally {
+      setRevokingOthers(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>Change password</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Use at least 8 characters with uppercase and lowercase letters, a number and a symbol.
-          </p>
         </CardHeader>
         <CardContent>
-          <form onSubmit={submit} noValidate className="space-y-4">
+          <form onSubmit={submitPassword} className="grid max-w-md gap-4" noValidate>
             <FieldRow label="Current password" error={errors.currentPassword?.message}>
               <div className="relative">
                 <Input
-                  type={show ? "text" : "password"}
+                  type={showCurrent ? "text" : "password"}
                   autoComplete="current-password"
                   className="pr-11"
                   aria-invalid={Boolean(errors.currentPassword)}
@@ -473,40 +518,49 @@ export function SecurityPanel() {
                 />
                 <button
                   type="button"
-                  onClick={() => setShow((value) => !value)}
-                  className="absolute right-1 top-1 grid size-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                  aria-label={show ? "Hide passwords" : "Show passwords"}
+                  onClick={() => setShowCurrent((v) => !v)}
+                  aria-label="Toggle current password"
+                  className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:bg-muted"
                 >
-                  {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  {showCurrent ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
               </div>
             </FieldRow>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FieldRow label="New password" error={errors.newPassword?.message}>
+
+            <FieldRow
+              label="New password"
+              error={errors.newPassword?.message}
+              description="At least 8 characters including uppercase, lowercase, number, and symbol."
+            >
+              <div className="relative">
                 <Input
-                  type={show ? "text" : "password"}
+                  type={showNext ? "text" : "password"}
                   autoComplete="new-password"
+                  className="pr-11"
                   aria-invalid={Boolean(errors.newPassword)}
                   {...register("newPassword")}
                 />
-              </FieldRow>
-              <FieldRow
-                label="Confirm new password"
-                error={errors.confirmPassword?.message}
-              >
-                <Input
-                  type={show ? "text" : "password"}
-                  autoComplete="new-password"
-                  aria-invalid={Boolean(errors.confirmPassword)}
-                  {...register("confirmPassword")}
-                />
-              </FieldRow>
-            </div>
-            <Button
-              type="submit"
-              isLoading={isSubmitting}
-              loadingText="Updating password…"
-            >
+                <button
+                  type="button"
+                  onClick={() => setShowNext((v) => !v)}
+                  aria-label="Toggle new password"
+                  className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-muted-foreground hover:bg-muted"
+                >
+                  {showNext ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+            </FieldRow>
+
+            <FieldRow label="Confirm new password" error={errors.confirmPassword?.message}>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                aria-invalid={Boolean(errors.confirmPassword)}
+                {...register("confirmPassword")}
+              />
+            </FieldRow>
+
+            <Button type="submit" isLoading={isSubmitting} loadingText="Updating password…">
               <LockKeyhole className="size-4" />
               Update password
             </Button>
@@ -519,56 +573,72 @@ export function SecurityPanel() {
           <CardTitle>Active sessions</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="flex items-center gap-3 rounded-xl border border-border p-4">
-            <span className="grid size-10 place-items-center rounded-xl bg-success-soft text-success">
-              <MonitorSmartphone className="size-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">
-                Chrome on Windows <span className="ml-1 text-xs text-success">Current</span>
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">Jaipur, India · Active now</p>
+          {loadingSessions ? (
+            <div className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin text-primary" />
+              <span>Loading active sessions…</span>
             </div>
-          </div>
-          <div className="flex items-center gap-3 rounded-xl border border-border p-4">
-            <span className="grid size-10 place-items-center rounded-xl bg-muted text-muted-foreground">
-              <MonitorSmartphone className="size-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Chrome on Android</p>
-              <p className="mt-1 text-xs text-muted-foreground">Jaipur, India · 31 Jul, 8:42 PM</p>
+          ) : sessionsError ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft/40 p-4 text-sm">
+              <div className="flex items-center gap-2 text-danger">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{sessionsError}</span>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => void loadSessions()}>
+                Retry
+              </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => toast({ title: "Session revoked", variant: "success" })}
-            >
-              Revoke
-            </Button>
-          </div>
-          <Button
-            variant="outline"
-            onClick={() => toast({ title: "Other devices signed out", variant: "success" })}
-          >
-            <LogOut className="size-4" />
-            Log out other devices
-          </Button>
-        </CardContent>
-      </Card>
+          ) : sessions.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+              No active refresh sessions recorded for this account.
+            </p>
+          ) : (
+            sessions.map((session) => (
+              <div
+                key={session.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5"
+              >
+                <div className="flex items-start gap-3">
+                  <MonitorSmartphone className="mt-0.5 size-5 shrink-0 text-primary" />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold">
+                        {session.deviceInfo || "Signed-in browser or client"}
+                      </p>
+                      {session.isCurrent ? <Badge variant="success">Current session</Badge> : null}
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      IP {session.ipAddress || "Unknown"} · Last active{" "}
+                      {formatSessionTimestamp(session.lastSeenAt)}
+                    </p>
+                  </div>
+                </div>
+                {!session.isCurrent ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isLoading={revokingId === session.id}
+                    loadingText="Revoking…"
+                    onClick={() => void handleRevokeSession(session.id)}
+                  >
+                    Revoke
+                  </Button>
+                ) : null}
+              </div>
+            ))
+          )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Two-step verification</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="flex items-start gap-3 rounded-xl bg-muted p-4">
-            <Bell className="mt-0.5 size-5 text-primary" />
-            <div className="flex-1">
-              <p className="text-sm font-semibold">Coming soon</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                An authenticator-app flow will be available when real authentication is connected.
-              </p>
-            </div>
+          <div className="pt-2">
+            <Button
+              variant="outline"
+              isLoading={revokingOthers}
+              loadingText="Signing out other devices…"
+              disabled={loadingSessions || sessions.every((s) => s.isCurrent)}
+              onClick={() => void handleRevokeOtherSessions()}
+            >
+              <LogOut className="size-4" />
+              Sign out other devices
+            </Button>
           </div>
         </CardContent>
       </Card>
@@ -579,6 +649,22 @@ export function SecurityPanel() {
 export function PreferencesPanel() {
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
+  const [prefs, setPrefs] = useState<UiPreferences>(DEFAULT_UI_PREFERENCES);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      setPrefs(readUiPreferences());
+    });
+  }, []);
+
+  const handleSavePreferences = () => {
+    saveUiPreferences(prefs);
+    toast({
+      title: "Preferences saved",
+      description: "Your workspace display and AI response preferences were saved.",
+      variant: "success",
+    });
+  };
 
   return (
     <div className="space-y-6">
@@ -586,62 +672,107 @@ export function PreferencesPanel() {
         <p className="mb-3 text-sm font-semibold">Theme</p>
         <div className="grid gap-3 sm:grid-cols-2">
           {[
-            { id: "light", label: "Light", icon: Sun },
-            { id: "dark", label: "Dark", icon: Moon },
+            { id: "light" as const, title: "Light mode", icon: Sun },
+            { id: "dark" as const, title: "Dark mode", icon: Moon },
           ].map((item) => (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTheme(item.id as "light" | "dark")}
+              onClick={() => setTheme(item.id)}
               className={cn(
-                "flex min-h-16 items-center gap-3 rounded-xl border p-4 text-left",
-                theme === item.id ? "border-primary bg-primary-soft" : "border-border hover:bg-muted",
+                "flex min-h-14 items-center justify-between rounded-2xl border p-4 text-left transition-colors",
+                theme === item.id
+                  ? "border-primary bg-primary-soft/60"
+                  : "border-border hover:bg-muted/60"
               )}
             >
-              <item.icon className="size-5 text-primary" />
-              <span className="font-semibold">{item.label}</span>
-              {theme === item.id ? <Check className="ml-auto size-4 text-primary" /> : null}
+              <span className="flex items-center gap-3 text-sm font-semibold">
+                <item.icon className="size-4 text-primary" />
+                {item.title}
+              </span>
+              {theme === item.id ? <Check className="size-4 text-primary" /> : null}
             </button>
           ))}
         </div>
       </div>
+
       <div className="grid gap-4 sm:grid-cols-2">
-        <FieldRow label="Language">
-          <NativeSelect defaultValue="English">
-            <option>English</option>
-            <option>Hindi</option>
-          </NativeSelect>
-        </FieldRow>
         <FieldRow label="Date format">
-          <NativeSelect defaultValue="DD MMM YYYY">
-            <option>DD MMM YYYY</option>
-            <option>DD/MM/YYYY</option>
+          <NativeSelect
+            value={prefs.dateFormat}
+            onChange={(event) =>
+              setPrefs((current) => ({
+                ...current,
+                dateFormat: event.target.value as UiPreferences["dateFormat"],
+              }))
+            }
+          >
+            <option value="DD MMM YYYY">DD MMM YYYY (04 Aug 2026)</option>
+            <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+            <option value="YYYY-MM-DD">YYYY-MM-DD</option>
           </NativeSelect>
         </FieldRow>
-        <FieldRow label="Currency format">
-          <NativeSelect defaultValue="₹1,23,456">
-            <option>₹1,23,456</option>
-            <option>INR 1,23,456</option>
+        <FieldRow label="Number format">
+          <NativeSelect
+            value={prefs.numberFormat}
+            onChange={(event) =>
+              setPrefs((current) => ({
+                ...current,
+                numberFormat: event.target.value as UiPreferences["numberFormat"],
+              }))
+            }
+          >
+            <option value="en-IN">Indian (1,24,800)</option>
+            <option value="en-US">International (124,800)</option>
           </NativeSelect>
         </FieldRow>
-        <FieldRow label="Dashboard default">
-          <NativeSelect defaultValue="Last 30 days">
-            <option>Today</option>
-            <option>Last 7 days</option>
-            <option>Last 30 days</option>
+        <FieldRow label="Tax display mode">
+          <NativeSelect
+            value={prefs.gstDisplayMode}
+            onChange={(event) =>
+              setPrefs((current) => ({
+                ...current,
+                gstDisplayMode: event.target.value as UiPreferences["gstDisplayMode"],
+              }))
+            }
+          >
+            <option value="summary_only">Show tax breakdown lines (summary only)</option>
+            <option value="hidden">Hide tax breakdown columns</option>
           </NativeSelect>
         </FieldRow>
-        <div className="sm:col-span-2">
-          <FieldRow label="AI response preference">
-            <NativeSelect defaultValue="Concise and practical">
-              <option>Concise and practical</option>
-              <option>Detailed with explanations</option>
-              <option>Step-by-step guidance</option>
-            </NativeSelect>
-          </FieldRow>
-        </div>
+        <FieldRow label="Default table page size">
+          <NativeSelect
+            value={String(prefs.defaultPageSize)}
+            onChange={(event) =>
+              setPrefs((current) => ({
+                ...current,
+                defaultPageSize: Number(event.target.value) as UiPreferences["defaultPageSize"],
+              }))
+            }
+          >
+            <option value="10">10 rows</option>
+            <option value="25">25 rows</option>
+            <option value="50">50 rows</option>
+          </NativeSelect>
+        </FieldRow>
+        <FieldRow label="AI assistant response detail">
+          <NativeSelect
+            value={prefs.aiVerbosity}
+            onChange={(event) =>
+              setPrefs((current) => ({
+                ...current,
+                aiVerbosity: event.target.value as UiPreferences["aiVerbosity"],
+              }))
+            }
+          >
+            <option value="concise">Concise</option>
+            <option value="balanced">Balanced</option>
+            <option value="detailed">Detailed with reasoning</option>
+          </NativeSelect>
+        </FieldRow>
       </div>
-      <Button onClick={() => toast({ title: "Preferences saved", variant: "success" })}>
+
+      <Button type="button" onClick={handleSavePreferences}>
         <Save className="size-4" />
         Save preferences
       </Button>

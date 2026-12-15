@@ -1,67 +1,157 @@
-import { ChevronDown, Clock3, MessageSquareText } from "lucide-react";
+"use client";
 
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
-import { formatDateTime } from "@/lib/utils";
+import { AlertCircle, LifeBuoy, Loader2, MessageSquare } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
-const tickets = [
-  {
-    id: "SUP-482193",
-    subject: "Invoice PDF logo appears blurred",
-    category: "Invoices",
-    status: "Resolved",
-    tone: "success" as const,
-    updatedAt: "2026-07-29T09:40:00.000Z",
-    response: "Updated export settings shared",
-  },
-  {
-    id: "SUP-475821",
-    subject: "Need help reconciling opening stock",
-    category: "Inventory",
-    status: "In progress",
-    tone: "info" as const,
-    updatedAt: "2026-07-31T06:15:00.000Z",
-    response: "Assigned to inventory support",
-  },
-  {
-    id: "SUP-468304",
-    subject: "Team invitation email not received",
-    category: "Account",
-    status: "Waiting on you",
-    tone: "warning" as const,
-    updatedAt: "2026-07-24T11:25:00.000Z",
-    response: "Please confirm the recipient email",
-  },
-];
+import { SUPPORT_TICKET_CREATED_EVENT } from "@/components/help/support-ticket-form";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui";
+import { apiClient, type SupportTicket } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
+
+const statusVariant: Record<
+  SupportTicket["status"],
+  { label: string; variant: "warning" | "info" | "success" | "neutral" }
+> = {
+  open: { label: "Open", variant: "warning" },
+  in_progress: { label: "In progress", variant: "info" },
+  waiting_on_user: { label: "Waiting for you", variant: "warning" },
+  resolved: { label: "Resolved", variant: "success" },
+  closed: { label: "Closed", variant: "neutral" },
+};
+
+const categoryLabels: Record<SupportTicket["category"], string> = {
+  billing: "Billing",
+  account: "Account",
+  invoices: "Invoices",
+  inventory: "Inventory",
+  payments: "Payments",
+  ai: "AI Assistant",
+  technical: "Technical",
+};
+
+function formatDate(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(parsed);
+}
 
 export function SupportTickets() {
+  const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadTickets = useCallback(async (businessId: string | null) => {
+    if (!businessId) {
+      setTickets([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await apiClient.supportTickets.list(businessId);
+      setTickets(response.tickets);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load support tickets.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(() => loadTickets(activeBusinessId));
+  }, [activeBusinessId, loadTickets]);
+
+  useEffect(() => {
+    const handleCreated = () => {
+      void loadTickets(activeBusinessId);
+    };
+    window.addEventListener(SUPPORT_TICKET_CREATED_EVENT, handleCreated);
+    return () => window.removeEventListener(SUPPORT_TICKET_CREATED_EVENT, handleCreated);
+  }, [activeBusinessId, loadTickets]);
+
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-info-soft text-info"><MessageSquareText className="size-5" /></span>
-          <div><CardTitle>Previous requests</CardTitle><p className="mt-1 text-sm leading-6 text-muted-foreground">Recent conversations for this business workspace.</p></div>
+        <div className="flex items-center gap-2">
+          <LifeBuoy className="size-4 text-primary" />
+          <CardTitle>Your support tickets</CardTitle>
         </div>
+        <p className="text-sm text-muted-foreground">
+          {loading
+            ? "Loading workspace support history…"
+            : `${tickets.length} ticket${tickets.length === 1 ? "" : "s"} in this workspace.`}
+        </p>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {tickets.map((ticket) => (
-          <article key={ticket.id} className="rounded-xl border border-border p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0"><p className="text-xs font-semibold text-primary">{ticket.id}</p><h3 className="mt-1 font-semibold leading-5">{ticket.subject}</h3></div>
-              <Badge variant={ticket.tone} dot>{ticket.status}</Badge>
+      <CardContent className="space-y-4">
+        {loading ? (
+          <div className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" />
+            <span>Loading tickets…</span>
+          </div>
+        ) : error ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/30 bg-danger-soft/40 p-4 text-sm">
+            <div className="flex items-center gap-2 text-danger">
+              <AlertCircle className="size-4 shrink-0" />
+              <span>{error}</span>
             </div>
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"><span>{ticket.category}</span><span className="inline-flex items-center gap-1"><Clock3 className="size-3.5" />{formatDateTime(ticket.updatedAt)}</span></div>
-            <details className="group mt-3 border-t border-border pt-3">
-              <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-xs font-semibold text-primary">
-                View ticket details
-                <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              <div className="mt-2 rounded-lg bg-muted/55 p-3 text-xs leading-5 text-muted-foreground">
-                <p><strong className="text-foreground">Latest update:</strong> {ticket.response}</p>
-                <p className="mt-1">Replies and attachments would appear here when connected to the support service.</p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void loadTickets(activeBusinessId)}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : tickets.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+            No support tickets submitted in this workspace yet.
+          </div>
+        ) : (
+          tickets.map((ticket) => {
+            const badge = statusVariant[ticket.status];
+            return (
+              <div key={ticket.id} className="rounded-xl border border-border p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-primary">
+                        {ticket.ticketNumber}
+                      </span>
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+                      <Badge variant="neutral">{categoryLabels[ticket.category]}</Badge>
+                    </div>
+                    <h3 className="mt-2 font-semibold">{ticket.subject}</h3>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    Submitted {formatDate(ticket.createdAt)}
+                  </span>
+                </div>
+                {ticket.latestResponse ? (
+                  <div className="mt-3 flex gap-2 rounded-xl bg-muted/55 p-3 text-xs leading-5 text-muted-foreground">
+                    <MessageSquare className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <p>{ticket.latestResponse}</p>
+                  </div>
+                ) : (
+                  <p className="mt-3 line-clamp-2 text-xs leading-5 text-muted-foreground">
+                    {ticket.description}
+                  </p>
+                )}
+                <p className="mt-2 text-[0.7rem] text-muted-foreground">
+                  Reply email: {ticket.replyEmail}
+                  {ticket.reference ? ` · Ref: ${ticket.reference}` : ""}
+                </p>
               </div>
-            </details>
-          </article>
-        ))}
+            );
+          })
+        )}
       </CardContent>
     </Card>
   );
