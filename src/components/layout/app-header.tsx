@@ -14,6 +14,7 @@ import {
   Settings,
   Sparkles,
   UserRound,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
@@ -94,6 +95,12 @@ export function BusinessSwitcher() {
             <Link href="/settings/business">
               <Settings className="size-4 text-muted-foreground" aria-hidden="true" />
               Manage business settings
+            </Link>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item asChild className={dropdownItemClass}>
+            <Link href="/settings/team">
+              <Users className="size-4 text-muted-foreground" aria-hidden="true" />
+              Team &amp; invitations
             </Link>
           </DropdownMenu.Item>
         </DropdownMenu.Content>

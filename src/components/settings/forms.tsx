@@ -223,10 +223,14 @@ type BusinessValues = z.infer<typeof businessSchema>;
 export function BusinessForm({
   defaults,
   businessId,
+  readOnly = false,
+  userRole,
   onSave,
 }: {
   defaults: BusinessValues;
   businessId?: string;
+  readOnly?: boolean;
+  userRole?: string;
   onSave?: (values: BusinessValues) => void;
 }) {
   const { toast } = useToast();
@@ -240,6 +244,9 @@ export function BusinessForm({
   });
 
   const submit = handleSubmit(async (values) => {
+    if (readOnly) {
+      return;
+    }
     if (!businessId) {
       toast({
         title: "No active business selected",
@@ -277,7 +284,22 @@ export function BusinessForm({
 
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
-      <div className="grid gap-4 sm:grid-cols-2">
+      {readOnly && businessId ? (
+        <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning-soft/40 px-4 py-3 text-xs text-muted-foreground">
+          <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div>
+            <p className="font-semibold text-foreground">
+              View-only access ({userRole ?? "staff"})
+            </p>
+            <p className="mt-0.5">
+              Only the business owner can update workspace profile and invoice prefix settings.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <fieldset disabled={readOnly} className="space-y-6 disabled:opacity-80">
+        <div className="grid gap-4 sm:grid-cols-2">
         <FieldRow label="Business name" error={errors.name?.message}>
           <Input {...register("name")} aria-invalid={Boolean(errors.name)} />
         </FieldRow>
@@ -342,11 +364,14 @@ export function BusinessForm({
           </FieldRow>
         </div>
       </div>
+      </fieldset>
 
-      <Button type="submit" isLoading={isSubmitting} loadingText="Saving business…" disabled={!businessId}>
-        <Save className="size-4" />
-        Save business
-      </Button>
+      {!readOnly ? (
+        <Button type="submit" isLoading={isSubmitting} loadingText="Saving business…" disabled={!businessId}>
+          <Save className="size-4" />
+          Save business
+        </Button>
+      ) : null}
     </form>
   );
 }

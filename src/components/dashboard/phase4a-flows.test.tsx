@@ -486,6 +486,18 @@ describe("Phase 4A frontend integrations", () => {
 
     expect(await screen.findByText(/To cu\*\*\*@example\.com/)).toBeTruthy();
 
+    fireEvent.change(screen.getByLabelText("SMS phone"), {
+      target: { value: "123" },
+    });
+    fireEvent.click(screen.getByLabelText("SMS notifications"));
+    fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+    expect(
+      await screen.findByText("SMS phone must be between 7 and 30 characters.")
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("SMS phone"), {
+      target: { value: "" },
+    });
     fireEvent.change(screen.getByLabelText("WhatsApp phone"), {
       target: { value: "+919876543210" },
     });
@@ -497,6 +509,7 @@ describe("Phase 4A frontend integrations", () => {
       expect(updatePrefsSpy).toHaveBeenCalledWith(
         bizId,
         expect.objectContaining({
+          smsEnabled: true,
           whatsappEnabled: true,
           whatsappPhone: "+919876543210",
           whatsappOptedIn: true,

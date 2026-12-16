@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { useToast } from "@/components/providers/toast-provider";
 import { apiClient, type MemberDetail, ApiError } from "@/lib/api-client";
+import { PendingInvitationsPanel } from "@/components/settings/pending-invitations-panel";
 import { formatPlanLimitMessage, isPlanLimitError } from "@/lib/subscription-helpers";
 import { Badge, Button, buttonStyles, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui";
 import {
@@ -159,6 +160,13 @@ export function TeamSettingsView() {
 
   return (
     <div className="space-y-5">
+      <PendingInvitationsPanel
+        hideWhenEmpty={Boolean(businessId)}
+        onAccepted={() => {
+          loadMembers();
+        }}
+      />
+
       <Card className="border-primary/20 bg-primary-soft/30">
         <CardContent className="flex flex-col gap-4 pt-5 sm:flex-row sm:items-center">
           <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">

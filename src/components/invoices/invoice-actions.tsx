@@ -53,6 +53,7 @@ export function InvoiceActions({
   const router = useRouter();
   const queryClient = useQueryClient();
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
+  const activeBusiness = useAuthStore((s) => s.activeBusiness);
 
   const [sendChannel, setSendChannel] = useState<SendChannel | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -66,7 +67,8 @@ export function InvoiceActions({
 
   const isDraft = invoice.status === "draft";
   const isCancelled = invoice.status === "cancelled";
-  const canVoid = !isCancelled && invoice.amountPaid === 0;
+  const isOwner = activeBusiness?.role === "owner";
+  const canVoid = isOwner && !isCancelled && invoice.amountPaid === 0;
   const canPay = !isDraft && !isCancelled && invoice.balanceDue > 0;
   const anyBusy = issueBusy || pdfBusy || shareBusy || voidBusy;
 

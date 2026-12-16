@@ -72,6 +72,8 @@ export function BusinessSettingsView() {
     <BusinessForm
       defaults={defaults}
       businessId={activeBusinessId || undefined}
+      readOnly={activeBusiness?.role !== "owner"}
+      userRole={activeBusiness?.role}
       onSave={() => {
         void refreshProfile();
       }}

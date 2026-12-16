@@ -294,4 +294,42 @@ describe("Invoices UI integration components", () => {
       );
     });
   });
+
+  it("InvoiceActions hides Void invoice button for staff and admin roles", () => {
+    const openInvoice: Invoice = {
+      id: sampleBackendInvoice.id,
+      businessId: bizId,
+      invoiceNumber: "INV-1002",
+      customerId,
+      invoiceDate: sampleBackendInvoice.invoiceDate,
+      dueDate: sampleBackendInvoice.dueDate,
+      items: [],
+      subtotal: 1500,
+      discount: 0,
+      taxRate: 18,
+      taxAmount: 270,
+      total: 1770,
+      amountPaid: 0,
+      balanceDue: 1770,
+      status: "sent",
+      deliveryStatus: "not_sent",
+      version: 2,
+      createdAt: sampleBackendInvoice.createdAt,
+      updatedAt: sampleBackendInvoice.updatedAt,
+    };
+
+    for (const role of ["staff", "admin"] as const) {
+      useAuthStore.setState({
+        activeBusiness: {
+          businessId: bizId,
+          businessName: "Test Store",
+          role,
+          status: "active",
+        },
+      });
+      renderWithProviders(<InvoiceActions customerName="Asha Kirana" invoice={openInvoice} />);
+      expect(screen.queryByRole("button", { name: /Void invoice/i })).toBeNull();
+      cleanup();
+    }
+  });
 });

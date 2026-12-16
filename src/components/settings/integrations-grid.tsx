@@ -8,6 +8,7 @@ import {
   CreditCard,
   Mail,
   MessageCircle,
+  MessageSquareText,
   Printer,
 } from "lucide-react";
 import Link from "next/link";
@@ -87,6 +88,20 @@ export function IntegrationsGrid() {
         | "neutral",
       href: "/settings/notifications",
       cta: "Notification preferences",
+    },
+    {
+      id: "sms",
+      name: "SMS gateway",
+      description: "Send automated SMS payment reminders via configured backend HTTP SMS gateway.",
+      icon: MessageSquareText,
+      status: prefs?.smsEnabled ? "Enabled" : "Not enabled",
+      variant: (prefs?.smsEnabled ? "success" : "outline") as
+        | "success"
+        | "warning"
+        | "outline"
+        | "neutral",
+      href: "/settings/notifications",
+      cta: "Configure in Notifications",
     },
     {
       id: "barcode",

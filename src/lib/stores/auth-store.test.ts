@@ -1,9 +1,15 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { apiClient, getStoredActiveBusinessId, clearStoredActiveBusinessId } from "@/lib/api-client";
 import { useAuthStore } from "./auth-store";
 
 describe("useAuthStore", () => {
   beforeEach(() => {
+    clearStoredActiveBusinessId();
     useAuthStore.getState().reset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it("initializes with default empty unauthenticated state", () => {
@@ -78,5 +84,48 @@ describe("useAuthStore", () => {
     expect(state.user).toBeNull();
     expect(state.activeBusinessId).toBeNull();
     expect(state.isAuthenticated).toBe(false);
+  });
+
+  it("syncs stored active business id during refreshProfile", async () => {
+    const getMeSpy = vi.spyOn(apiClient.auth, "getMe").mockResolvedValueOnce({
+      user: {
+        id: "usr_1",
+        email: "user@test.com",
+        fullName: "Test User",
+        status: "active",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+      memberships: [
+        {
+          businessId: "biz_new",
+          businessName: "Invited Store",
+          role: "admin",
+          status: "active",
+        },
+      ],
+    });
+
+    await useAuthStore.getState().refreshProfile();
+
+    expect(getMeSpy).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().activeBusinessId).toBe("biz_new");
+    expect(getStoredActiveBusinessId()).toBe("biz_new");
+
+    getMeSpy.mockResolvedValueOnce({
+      user: {
+        id: "usr_1",
+        email: "user@test.com",
+        fullName: "Test User",
+        status: "active",
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+      memberships: [],
+    });
+
+    await useAuthStore.getState().refreshProfile();
+    expect(useAuthStore.getState().activeBusinessId).toBeNull();
+    expect(getStoredActiveBusinessId()).toBeNull();
   });
 });

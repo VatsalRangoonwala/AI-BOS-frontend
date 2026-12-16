@@ -26,6 +26,7 @@ import {
   AIInsightActions,
   ReminderButton,
 } from "@/components/dashboard/dashboard-actions";
+import { PendingInvitationsPanel } from "@/components/settings/pending-invitations-panel";
 import {
   AIInsightCard,
   ChartCard,
@@ -164,6 +165,7 @@ export function DashboardOverviewView() {
           title={pageTitle}
           description={pageDescription}
         />
+        <PendingInvitationsPanel />
         <EmptyState
           icon={Store}
           title="No active business workspace selected"

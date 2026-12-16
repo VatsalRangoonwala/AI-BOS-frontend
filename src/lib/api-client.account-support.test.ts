@@ -151,4 +151,51 @@ describe("apiClient profile, security, supportTickets, and contact", () => {
     });
     expect(inquiry.referenceCode).toBe("AIB-12345678");
   });
+
+  it("lists and accepts pending workspace invitations via /api/v1/me/invitations", async () => {
+    const sampleInv = {
+      id: "inv-1",
+      businessId: "biz-9",
+      businessName: "Metro Electronics",
+      role: "admin",
+      status: "invited",
+      invitedAt: "2026-12-16T00:00:00Z",
+      createdAt: "2026-12-16T00:00:00Z",
+    };
+    const activatedMember = {
+      id: "inv-1",
+      businessId: "biz-9",
+      userId: "usr-1",
+      role: "admin",
+      status: "active",
+      createdAt: "2026-12-16T00:00:00Z",
+      updatedAt: "2026-12-16T00:05:00Z",
+      user: {
+        id: "usr-1",
+        email: "asha@example.com",
+        fullName: "Asha Patel",
+        status: "active",
+      },
+    };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okJson({ invitations: [sampleInv] }))
+      .mockResolvedValueOnce(okJson(activatedMember));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const listed = await apiClient.auth.listInvitations();
+    expect(listed.invitations).toHaveLength(1);
+    expect(listed.invitations[0]?.businessName).toBe("Metro Electronics");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/api/v1/me/invitations");
+
+    const accepted = await apiClient.auth.acceptInvitation("inv-1", {
+      idempotencyKey: "idem-inv-1",
+    });
+    expect(accepted.status).toBe("active");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/backend/api/v1/me/invitations/inv-1/accept");
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("POST");
+    const acceptHeaders = new Headers(fetchMock.mock.calls[1][1]?.headers);
+    expect(acceptHeaders.get("Idempotency-Key")).toBe("idem-inv-1");
+  });
 });

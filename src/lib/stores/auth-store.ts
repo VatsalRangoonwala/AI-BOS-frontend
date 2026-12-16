@@ -115,6 +115,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       } else if (me.memberships && me.memberships.length > 0) {
         targetBizId = me.memberships[0].businessId;
         setStoredActiveBusinessId(targetBizId);
+      } else {
+        clearStoredActiveBusinessId();
       }
 
       set({
@@ -193,6 +195,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const targetBizId = validStoredBiz
         ? validStoredBiz.businessId
         : me.memberships?.[0]?.businessId || null;
+
+      if (targetBizId) {
+        setStoredActiveBusinessId(targetBizId);
+      } else {
+        clearStoredActiveBusinessId();
+      }
 
       set({
         user: me.user,

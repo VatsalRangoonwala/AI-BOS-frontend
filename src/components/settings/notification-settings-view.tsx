@@ -301,9 +301,11 @@ export function NotificationSettingsView() {
       nextErrors.whatsappPhone =
         "Enter a WhatsApp phone number before enabling WhatsApp alerts or opt-in.";
     }
-    if (form.smsEnabled && !form.smsPhone.trim()) {
-      nextErrors.smsPhone =
-        "Enter an SMS phone number before enabling SMS alerts.";
+    if (
+      form.smsPhone.trim() &&
+      (form.smsPhone.trim().length < 7 || form.smsPhone.trim().length > 30)
+    ) {
+      nextErrors.smsPhone = "SMS phone must be between 7 and 30 characters.";
     }
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
@@ -411,7 +413,7 @@ export function NotificationSettingsView() {
               />
               <CheckboxField
                 label="SMS notifications"
-                description="Enable concise SMS alerts when configured for the business."
+                description="Enable automated SMS payment reminders through the configured backend SMS gateway."
                 checked={form.smsEnabled}
                 disabled={!canManage}
                 onChange={(e) => updateField("smsEnabled", e.target.checked)}
@@ -531,7 +533,7 @@ export function NotificationSettingsView() {
                   <FieldError>{fieldErrors.smsPhone}</FieldError>
                 ) : (
                   <FieldDescription>
-                    Fallback mobile number for SMS alerts.
+                    Optional fallback mobile number for SMS alerts (customer reminders use each customer&apos;s phone).
                   </FieldDescription>
                 )}
               </Field>

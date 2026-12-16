@@ -118,6 +118,20 @@ const memberSchema = z.object({
   }),
 });
 
+const pendingInvitationSchema = z.object({
+  id: z.string().min(1),
+  businessId: z.string().min(1),
+  businessName: z.string().min(1),
+  role: z.enum(["owner", "staff", "admin"]),
+  status: z.enum(["invited"]),
+  invitedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
+const pendingInvitationListResponseSchema = z.object({
+  invitations: z.array(pendingInvitationSchema),
+});
+
 const messageSchema = z.object({ message: z.string().optional() });
 
 const sessionItemSchema = z.object({
@@ -1144,6 +1158,8 @@ export type UserBusinessMembership = z.infer<typeof membershipSchema>;
 export type MeResponseData = z.infer<typeof meResponseSchema>;
 export type BusinessData = z.infer<typeof businessSchema>;
 export type MemberDetail = z.infer<typeof memberSchema>;
+export type PendingInvitation = z.infer<typeof pendingInvitationSchema>;
+export type PendingInvitationListResponse = z.infer<typeof pendingInvitationListResponseSchema>;
 export type BackendCustomer = z.infer<typeof backendCustomerSchema>;
 export type CustomerListResponse = z.infer<typeof customerListResponseSchema>;
 export type BackendCustomerLedgerEntry = z.infer<typeof customerLedgerEntrySchema>;
@@ -2337,6 +2353,25 @@ export const apiClient = {
         "/api/v1/me/sessions/revoke-others",
         { method: "POST", body: JSON.stringify({}) },
         revokeOtherSessionsResponseSchema
+      ),
+
+    listInvitations: (): Promise<PendingInvitationListResponse> =>
+      request("/api/v1/me/invitations", {}, pendingInvitationListResponseSchema),
+
+    acceptInvitation: (
+      invitationId: string,
+      options?: { idempotencyKey?: string }
+    ): Promise<MemberDetail> =>
+      request(
+        `/api/v1/me/invitations/${encodeURIComponent(invitationId)}/accept`,
+        {
+          method: "POST",
+          ...(options?.idempotencyKey
+            ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+            : {}),
+          body: JSON.stringify({}),
+        },
+        memberSchema
       ),
   },
 

@@ -24,6 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   useForm,
@@ -32,6 +33,7 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 
+import { PendingInvitationsPanel } from "@/components/settings/pending-invitations-panel";
 import { useToast } from "@/components/providers/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -99,6 +101,7 @@ const steps: Array<{ number: StepNumber; title: string; shortTitle: string; icon
 ];
 
 export function OnboardingWizard() {
+  const router = useRouter();
   const { toast } = useToast();
   const user = useAuthStore((s) => s.user);
   const activeBusinessId = useAuthStore((s) => s.activeBusinessId);
@@ -361,7 +364,16 @@ export function OnboardingWizard() {
 
       <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-sm">
         <div className="p-6 sm:p-8 lg:p-10">
-          {step === 1 ? <WelcomeStep /> : null}
+          {step === 1 ? (
+            <div className="space-y-6">
+              <PendingInvitationsPanel
+                onAccepted={() => {
+                  router.push("/dashboard");
+                }}
+              />
+              <WelcomeStep />
+            </div>
+          ) : null}
           {step === 2 ? <BusinessDetailsStep register={register} errors={errors} /> : null}
           {step === 3 ? <PreferencesStep register={register} errors={errors} /> : null}
           {step === 4 ? (

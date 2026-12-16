@@ -64,7 +64,7 @@ export function SubscriptionActions({ summary }: { summary: SubscriptionSummary 
   const canCancel = isPaidLive && !liveSub!.cancelAtPeriodEnd;
   const hasRealManageUrl =
     Boolean(liveSub?.checkoutUrl) && !liveSub!.checkoutUrl!.includes("sub_local_");
-  const isOwner = activeBusiness?.role === "owner" || activeBusiness?.role === "admin";
+  const isOwner = activeBusiness?.role === "owner";
 
   const handleCancel = async () => {
     if (!activeBusinessId || !liveSub) return;
