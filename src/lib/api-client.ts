@@ -1427,7 +1427,20 @@ export interface StreamAssistantMessageResult {
 export interface AuthResponseData {
   tokenType?: string;
   expiresIn?: number;
+  verificationRequired?: boolean;
+  message?: string;
   user?: BackendUser;
+}
+
+export function isEmailUnverifiedUser(
+  user: Pick<BackendUser, "status" | "verifiedAt" | "emailVerifiedAt"> | null | undefined
+): boolean {
+  if (!user) return false;
+  if (typeof user.status === "string" && user.status.toLowerCase() === "unverified") {
+    return true;
+  }
+  const hasTimestampField = user.verifiedAt !== undefined || user.emailVerifiedAt !== undefined;
+  return hasTimestampField && !user.verifiedAt && !user.emailVerifiedAt;
 }
 
 export interface CreateBusinessInput {
@@ -2274,6 +2287,8 @@ export const apiClient = {
       }, z.object({
         tokenType: z.string().optional(),
         expiresIn: z.number().optional(),
+        verificationRequired: z.boolean().optional(),
+        message: z.string().optional(),
         user: backendUserSchema.optional(),
       })),
 
@@ -2298,10 +2313,21 @@ export const apiClient = {
         body: JSON.stringify({ token }),
       }, messageSchema),
 
-    resendVerification: (): Promise<{ message?: string }> =>
-      request("/api/v1/auth/resend-verification", {
-        method: "POST",
-      }, messageSchema),
+    resendVerification: (email?: string): Promise<{ message?: string }> => {
+      const normalizedEmail = email?.trim();
+      return request(
+        "/api/v1/auth/resend-verification",
+        normalizedEmail
+          ? {
+              method: "POST",
+              body: JSON.stringify({ email: normalizedEmail }),
+            }
+          : {
+              method: "POST",
+            },
+        messageSchema
+      );
+    },
 
     forgotPassword: (email: string): Promise<{ message?: string }> =>
       request("/api/v1/auth/forgot-password", {

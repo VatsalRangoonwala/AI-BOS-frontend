@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ApiError, apiClient } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/stores/auth-store";
 
 const tokenSchema = z.object({
   token: z.string().trim().min(6, "Paste the verification token from your email."),
@@ -25,9 +26,13 @@ export function VerifyEmailCard() {
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
   const emailParam = searchParams.get("email") || "";
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const refreshProfile = useAuthStore((s) => s.refreshProfile);
 
   const [state, setState] = useState<VerificationState>(token ? "verifying" : "pending");
   const [errorMessage, setErrorMessage] = useState<string>("");
+  const [customEmail, setCustomEmail] = useState<string | null>(null);
+  const resendEmail = customEmail ?? emailParam;
   const [resendBusy, setResendBusy] = useState(false);
   const [resendStatus, setResendStatus] = useState<{
     variant: "success" | "warning" | "error";
@@ -42,7 +47,11 @@ export function VerifyEmailCard() {
     apiClient.auth
       .verifyEmail(token)
       .then(() => {
-        if (mounted) setState("success");
+        if (!mounted) return;
+        setState("success");
+        if (useAuthStore.getState().isAuthenticated) {
+          void refreshProfile().catch(() => {});
+        }
       })
       .catch((error) => {
         if (!mounted) return;
@@ -56,7 +65,7 @@ export function VerifyEmailCard() {
     return () => {
       mounted = false;
     };
-  }, [token]);
+  }, [token, refreshProfile]);
 
   const {
     register,
@@ -73,6 +82,9 @@ export function VerifyEmailCard() {
     try {
       await apiClient.auth.verifyEmail(values.token.trim());
       setState("success");
+      if (useAuthStore.getState().isAuthenticated) {
+        void refreshProfile().catch(() => {});
+      }
     } catch (error) {
       const msg =
         error instanceof ApiError || error instanceof Error
@@ -86,10 +98,19 @@ export function VerifyEmailCard() {
 
   async function onResend() {
     if (resendBusy) return;
+    const trimmedEmail = resendEmail.trim();
+    if (!isAuthenticated && !trimmedEmail) {
+      setResendStatus({
+        variant: "warning",
+        title: "Enter your email address",
+        message: "Enter the email you registered with so we can send a new verification link.",
+      });
+      return;
+    }
     setResendBusy(true);
     setResendStatus(null);
     try {
-      const response = await apiClient.auth.resendVerification();
+      const response = await apiClient.auth.resendVerification(trimmedEmail || undefined);
       setResendStatus({
         variant: "success",
         title: "Verification email requested",
@@ -141,13 +162,21 @@ export function VerifyEmailCard() {
             </>
           ) : (
             "Your email address is now confirmed for your AI-BOS account."
-          )}
+          )}{" "}
+          {!isAuthenticated ? "Sign in to continue to your workspace setup." : null}
         </AuthStatusAlert>
         <Button asChild block size="lg" className="rounded-xl">
-          <Link href="/onboarding">
-            Set up your business
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
+          {isAuthenticated ? (
+            <Link href="/onboarding">
+              Set up your business
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          ) : (
+            <Link href="/login?redirect=%2Fonboarding">
+              Continue to sign in
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
+          )}
         </Button>
       </div>
     );
@@ -212,8 +241,22 @@ export function VerifyEmailCard() {
         </AuthStatusAlert>
       ) : null}
 
-      <div className="border-t border-border pt-4 text-center">
-        <p className="mb-3 text-xs text-muted-foreground">Did not receive the verification link?</p>
+      <div className="space-y-3 border-t border-border pt-4">
+        <p className="text-center text-xs text-muted-foreground">Did not receive the verification link?</p>
+        {!isAuthenticated ? (
+          <Field>
+            <FieldLabel htmlFor="resend-email">Account email</FieldLabel>
+            <Input
+              id="resend-email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="vikram@business.in"
+              value={resendEmail}
+              onChange={(event) => setCustomEmail(event.target.value)}
+            />
+          </Field>
+        ) : null}
         <Button
           block
           variant="outline"

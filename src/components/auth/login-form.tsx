@@ -39,6 +39,7 @@ export function LoginForm() {
 
   const [result, setResult] = useState<LoginResult>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string>("");
   const {
     register,
     handleSubmit,
@@ -51,6 +52,7 @@ export function LoginForm() {
   async function onSubmit(values: LoginValues) {
     setResult("idle");
     setErrorMessage(null);
+    setUnverifiedEmail("");
 
     try {
       await login({ email: values.email, password: values.password });
@@ -60,6 +62,9 @@ export function LoginForm() {
       if (err instanceof ApiError) {
         if (err.status === 401) {
           setResult("invalid");
+        } else if (err.status === 403 && err.code === "email_not_verified") {
+          setUnverifiedEmail(values.email.trim());
+          setResult("unverified");
         } else if (err.status === 403) {
           setResult("locked");
           setErrorMessage(err.message || "Account is suspended or locked.");
@@ -110,7 +115,18 @@ export function LoginForm() {
       ) : null}
       {result === "unverified" ? (
         <AuthStatusAlert variant="info" title="Verify your email before signing in">
-          We sent a verification link to this address. <Link className="font-semibold text-primary hover:underline" href="/verify-email">Open verification</Link>.
+          We sent a verification link to this address.{" "}
+          <Link
+            className="font-semibold text-primary hover:underline"
+            href={
+              unverifiedEmail
+                ? `/verify-email?email=${encodeURIComponent(unverifiedEmail)}`
+                : "/verify-email"
+            }
+          >
+            Open verification
+          </Link>
+          .
         </AuthStatusAlert>
       ) : null}
 

@@ -2,20 +2,31 @@
 
 import React, { useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { isEmailUnverifiedUser } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { Loader2 } from "lucide-react";
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
+  const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isLoading = useAuthStore((s) => s.isLoading);
   const router = useRouter();
   const pathname = usePathname();
+  const unverified = isEmailUnverifiedUser(user);
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (isLoading) return;
+    if (unverified) {
+      const target = user?.email
+        ? `/verify-email?email=${encodeURIComponent(user.email)}`
+        : "/verify-email";
+      router.replace(target);
+      return;
+    }
+    if (!isAuthenticated) {
       router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
     }
-  }, [isLoading, isAuthenticated, pathname, router]);
+  }, [isLoading, isAuthenticated, unverified, user?.email, pathname, router]);
 
   if (isLoading) {
     return (
@@ -28,7 +39,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || unverified) {
     return null;
   }
 

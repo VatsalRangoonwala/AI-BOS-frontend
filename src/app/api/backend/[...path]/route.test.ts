@@ -363,4 +363,62 @@ describe("BFF proxy route header forwarding", () => {
     expect(forwardedHeaders.get("Cookie")).toBe("aibos_refresh_token=rt-secret");
     expect(logoutRes.headers.get("set-cookie")).toContain("aibos_refresh_token=;");
   });
+
+  it("clears session cookies on unverified registration and email_not_verified errors", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: {
+              verificationRequired: true,
+              message: "Registration successful. Please verify your email before signing in.",
+              user: { id: "usr-new", email: "new@example.com", status: "unverified", verifiedAt: null },
+            },
+            meta: { requestId: "req-reg" },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: "email_not_verified", message: "Verify your email before signing in" },
+            meta: { requestId: "req-unverified" },
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const regReq = new NextRequest("http://localhost:3000/api/backend/api/v1/auth/register", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3000",
+        "content-type": "application/json",
+        cookie: "aibos_access_token=stale-jwt; aibos_refresh_token=stale-rt",
+      },
+      body: JSON.stringify({ email: "new@example.com", password: "Password123!", fullName: "New User" }),
+    });
+    const regRes = await POST(regReq, {
+      params: Promise.resolve({ path: ["api", "v1", "auth", "register"] }),
+    });
+    expect(regRes.status).toBe(201);
+    expect(regRes.headers.get("set-cookie")).toContain("aibos_access_token=;");
+    expect(regRes.headers.get("set-cookie")).toContain("aibos_refresh_token=;");
+
+    const loginReq = new NextRequest("http://localhost:3000/api/backend/api/v1/auth/login", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3000",
+        "content-type": "application/json",
+        cookie: "aibos_access_token=stale-jwt; aibos_refresh_token=stale-rt",
+      },
+      body: JSON.stringify({ email: "new@example.com", password: "Password123!" }),
+    });
+    const loginRes = await POST(loginReq, {
+      params: Promise.resolve({ path: ["api", "v1", "auth", "login"] }),
+    });
+    expect(loginRes.status).toBe(403);
+    expect(loginRes.headers.get("set-cookie")).toContain("aibos_access_token=;");
+    expect(loginRes.headers.get("set-cookie")).toContain("aibos_refresh_token=;");
+  });
 });

@@ -128,4 +128,54 @@ describe("useAuthStore", () => {
     expect(useAuthStore.getState().activeBusinessId).toBeNull();
     expect(getStoredActiveBusinessId()).toBeNull();
   });
+
+  it("keeps state unauthenticated on register when email verification is required", async () => {
+    const registerSpy = vi.spyOn(apiClient.auth, "register").mockResolvedValueOnce({
+      verificationRequired: true,
+      message: "Verify your email",
+      user: {
+        id: "usr_unverified",
+        email: "new@example.com",
+        fullName: "New Owner",
+        status: "unverified",
+        verifiedAt: null,
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+    });
+    const getMeSpy = vi.spyOn(apiClient.auth, "getMe");
+
+    await useAuthStore.getState().register({
+      email: "new@example.com",
+      password: "Password123!",
+      fullName: "New Owner",
+    });
+
+    expect(registerSpy).toHaveBeenCalledTimes(1);
+    expect(getMeSpy).not.toHaveBeenCalled();
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().isInitialized).toBe(true);
+  });
+
+  it("clears authentication when getMe returns an unverified user", async () => {
+    vi.spyOn(apiClient.auth, "getMe").mockResolvedValueOnce({
+      user: {
+        id: "usr_unverified",
+        email: "stale@example.com",
+        fullName: "Stale User",
+        status: "unverified",
+        verifiedAt: null,
+        createdAt: "2026-01-01",
+        updatedAt: "2026-01-01",
+      },
+      memberships: [],
+    });
+
+    await useAuthStore.getState().initialize();
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(useAuthStore.getState().isInitialized).toBe(true);
+  });
 });

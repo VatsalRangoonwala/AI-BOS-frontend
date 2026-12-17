@@ -2,12 +2,23 @@ import { create } from "zustand";
 import {
   apiClient,
   ApiError,
+  isEmailUnverifiedUser,
   type BackendUser,
   type UserBusinessMembership,
   getStoredActiveBusinessId,
   setStoredActiveBusinessId,
   clearStoredActiveBusinessId,
 } from "@/lib/api-client";
+
+function unauthenticatedAuthSlice() {
+  return {
+    user: null as BackendUser | null,
+    memberships: [] as UserBusinessMembership[],
+    activeBusinessId: null as string | null,
+    activeBusiness: null as UserBusinessMembership | null,
+    isAuthenticated: false,
+  };
+}
 
 export interface AuthState {
   user: BackendUser | null;
@@ -58,6 +69,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const me = await apiClient.auth.getMe();
+      if (!me.user || isEmailUnverifiedUser(me.user)) {
+        clearStoredActiveBusinessId();
+        set({
+          ...unauthenticatedAuthSlice(),
+          isLoading: false,
+          isInitialized: true,
+        });
+        return;
+      }
+
       const storedBizId = getStoredActiveBusinessId();
       const validStoredBiz = me.memberships?.find((m) => m.businessId === storedBizId);
 
@@ -84,11 +105,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (error instanceof ApiError && error.status === 401) {
         clearStoredActiveBusinessId();
         set({
-          user: null,
-          memberships: [],
-          activeBusinessId: null,
-          activeBusiness: null,
-          isAuthenticated: false,
+          ...unauthenticatedAuthSlice(),
           isLoading: false,
           isInitialized: true,
         });
@@ -106,6 +123,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       await apiClient.auth.login(credentials);
       const me = await apiClient.auth.getMe();
+      if (!me.user || isEmailUnverifiedUser(me.user)) {
+        clearStoredActiveBusinessId();
+        set({
+          ...unauthenticatedAuthSlice(),
+          isLoading: false,
+          isInitialized: true,
+        });
+        throw new ApiError(403, {
+          code: "email_not_verified",
+          message: "Verify your email before signing in.",
+        });
+      }
+
       const storedBizId = getStoredActiveBusinessId();
       const validStoredBiz = me.memberships?.find((m) => m.businessId === storedBizId);
 
@@ -137,8 +167,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   register: async (data) => {
     set({ isLoading: true });
     try {
-      await apiClient.auth.register(data);
+      const regRes = await apiClient.auth.register(data);
+      if (regRes.verificationRequired || !regRes.user || isEmailUnverifiedUser(regRes.user)) {
+        clearStoredActiveBusinessId();
+        set({
+          ...unauthenticatedAuthSlice(),
+          isLoading: false,
+          isInitialized: true,
+        });
+        return;
+      }
+
       const me = await apiClient.auth.getMe();
+      if (!me.user || isEmailUnverifiedUser(me.user)) {
+        clearStoredActiveBusinessId();
+        set({
+          ...unauthenticatedAuthSlice(),
+          isLoading: false,
+          isInitialized: true,
+        });
+        return;
+      }
       const firstBiz = me.memberships?.[0]?.businessId || null;
       if (firstBiz) setStoredActiveBusinessId(firstBiz);
 
@@ -190,6 +239,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   refreshProfile: async () => {
     try {
       const me = await apiClient.auth.getMe();
+      if (!me.user || isEmailUnverifiedUser(me.user)) {
+        clearStoredActiveBusinessId();
+        set(unauthenticatedAuthSlice());
+        return;
+      }
+
       const currentActiveId = get().activeBusinessId || getStoredActiveBusinessId();
       const validStoredBiz = me.memberships?.find((m) => m.businessId === currentActiveId);
       const targetBizId = validStoredBiz
@@ -212,13 +267,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         clearStoredActiveBusinessId();
-        set({
-          user: null,
-          memberships: [],
-          activeBusinessId: null,
-          activeBusiness: null,
-          isAuthenticated: false,
-        });
+        set(unauthenticatedAuthSlice());
       }
     }
   },
@@ -226,7 +275,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setUser: (user) =>
     set({
       user,
-      isAuthenticated: Boolean(user),
+      isAuthenticated: Boolean(user) && !isEmailUnverifiedUser(user),
     }),
 
   setMemberships: (memberships) =>

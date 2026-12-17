@@ -84,6 +84,9 @@ describe("apiClient profile, security, supportTickets, and contact", () => {
       .fn()
       .mockResolvedValueOnce(
         okJson({ message: "If your email is not yet verified, a verification link has been sent" })
+      )
+      .mockResolvedValueOnce(
+        okJson({ message: "If your email is not yet verified, a verification link has been sent" })
       );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -91,6 +94,38 @@ describe("apiClient profile, security, supportTickets, and contact", () => {
     expect(res.message).toContain("verification link");
     expect(fetchMock.mock.calls[0][0]).toBe("/api/backend/api/v1/auth/resend-verification");
     expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
+    expect(fetchMock.mock.calls[0][1]?.body).toBeUndefined();
+
+    await apiClient.auth.resendVerification("  owner@example.com ");
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("POST");
+    expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify({ email: "owner@example.com" }));
+  });
+
+  it("parses verificationRequired on unverified auth.register responses", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      okJson({
+        verificationRequired: true,
+        message: "Registration successful. Please check your email.",
+        user: {
+          id: "usr-1",
+          email: "owner@example.com",
+          fullName: "Owner",
+          status: "unverified",
+          verifiedAt: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await apiClient.auth.register({
+      email: "owner@example.com",
+      password: "Password123!",
+      fullName: "Owner",
+    });
+    expect(res.verificationRequired).toBe(true);
+    expect(res.user?.status).toBe("unverified");
   });
 
   it("creates and lists workspace support tickets and submits contact inquiries", async () => {

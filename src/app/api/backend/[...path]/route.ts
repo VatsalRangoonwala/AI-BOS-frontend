@@ -237,6 +237,26 @@ function clearSessionCookies(response: NextResponse) {
   response.cookies.set(REFRESH_TOKEN_COOKIE, "", { ...options, maxAge: 0 });
 }
 
+function isEmailNotVerifiedError(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const err = (body as { error?: { code?: unknown } }).error;
+  return err?.code === "email_not_verified";
+}
+
+function isUnverifiedMeResponse(routePath: string, status: number, body: unknown): boolean {
+  if (routePath !== "api/v1/me" || status < 200 || status >= 300 || !body || typeof body !== "object") {
+    return false;
+  }
+  const user = (body as { data?: { user?: { status?: unknown; verifiedAt?: unknown; emailVerifiedAt?: unknown } } })
+    .data?.user;
+  if (!user || typeof user !== "object") return false;
+  if (typeof user.status === "string" && user.status.toLowerCase() === "unverified") {
+    return true;
+  }
+  const hasTimestampField = user.verifiedAt !== undefined || user.emailVerifiedAt !== undefined;
+  return hasTimestampField && !user.verifiedAt && !user.emailVerifiedAt;
+}
+
 function hasSameOrigin(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   return origin === request.nextUrl.origin;
@@ -509,7 +529,11 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Next
         ? parseJson(new TextDecoder().decode(backendResponse.rawBody))
         : backendResponse.body;
     const response = publicError(backendResponse.status, requestId, errorBody);
-    if (backendResponse.status === 401 || routePath === "api/v1/auth/logout") {
+    if (
+      backendResponse.status === 401 ||
+      routePath === "api/v1/auth/logout" ||
+      isEmailNotVerifiedError(errorBody)
+    ) {
       clearSessionCookies(response);
     }
     return response;
@@ -558,7 +582,13 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Next
 
   if (loginTokens) setSessionCookies(response, loginTokens);
   if (refreshedTokens) setSessionCookies(response, refreshedTokens);
-  if (routePath === "api/v1/auth/logout") clearSessionCookies(response);
+  if (
+    routePath === "api/v1/auth/logout" ||
+    (routePath === "api/v1/auth/register" && !loginTokens) ||
+    isUnverifiedMeResponse(routePath, backendResponse.status, backendResponse.body)
+  ) {
+    clearSessionCookies(response);
+  }
   return response;
 }
 
